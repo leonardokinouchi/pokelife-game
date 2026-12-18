@@ -5973,3 +5973,112 @@ body.playing:not(.fighting):not(:has(
 }
 .trainer-items .itemArt { width: 24px; height: 24px; margin: 0; object-fit: contain; }
 .trainer-items li > span:last-child { color: #ffe5a8; white-space: nowrap; }
+
+#overlay.facility-full:has(.tutor-screen) .panel-toolbar { background: #102b31; }
+.tutor-screen {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: clamp(12px, 3vw, 40px);
+  color: #f0e9d8;
+  background: #0d2228;
+}
+.tutor-hero, .tutor-workspace { max-width: 1050px; margin-inline: auto; }
+.tutor-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: end;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px;
+  min-height: clamp(148px, 29vh, 270px);
+  box-sizing: border-box;
+  padding: clamp(16px, 3vw, 34px);
+  border: 1px solid #90764b;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #0d252c 9%, #0d252ccc 39%, #0d252c12 100%),
+    #173b42 url("scenes/move-tutor-banner.webp") center / cover no-repeat;
+}
+.tutor-hero h2 { margin: 0 0 6px; color: #fff0cf; font: normal clamp(1.65rem, 4vw, 3rem)/1.1 Gloock, Georgia, serif; }
+.tutor-hero p, .tutor-panel p { margin: 0; color: #d0dad5; }
+.tutor-hero > span {
+  padding: .5em .8em;
+  border: 1px solid #90764b;
+  border-radius: 6px;
+  color: #ffe6ac;
+  background: #10252de8;
+  font: 600 .85rem system-ui, sans-serif;
+}
+.tutor-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; margin-block-start: 16px; }
+.tutor-panel { min-width: 0; padding: clamp(10px, 2vw, 20px); background: #122e35; border: 1px solid #796744; border-radius: 12px; }
+.tutor-panel h3 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #796744; color: #fff0cf; font: normal 1.2rem Gloock, Georgia, serif; }
+.tutor-roster, .tutor-moves { display: grid; gap: 7px; max-height: min(53vh, 520px); overflow: auto; }
+.tutor-roster { align-content: start; }
+.tutor-screen .tutor-pokemon {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #4b696b;
+  border-radius: 8px;
+  text-align: left;
+  color: #f0e9d8;
+  background: #1b4047;
+}
+.tutor-screen .tutor-pokemon[aria-pressed="true"] { border-color: #e4bc73; background: #295159; }
+.tutor-pokemon img { width: 48px; height: 48px; margin: 0; object-fit: contain; image-rendering: pixelated; }
+.tutor-pokemon small, .tutor-move small { display: block; margin-top: .26em; color: #c1d3d1; font: .79rem system-ui, sans-serif; }
+.tutor-moves { padding: 0; margin: 0; list-style: none; }
+.tutor-move { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: #1b4047; }
+.tutor-type { padding: 4px 7px; border: 1px solid currentColor; border-radius: 5px; color: #ccdedb; font: 600 .78rem system-ui, sans-serif; }
+.tutor-type[data-type="electric"] { color: #f0d988; }
+.tutor-type[data-type="grass"] { color: #a9d898; }
+.tutor-type[data-type="water"] { color: #92cdf3; }
+.tutor-type[data-type="fire"] { color: #ffb58e; }
+.tutor-type[data-type="poison"] { color: #dfb0ee; }
+.tutor-screen .tutor-move button { min-height: 44px; padding: 6px 12px; border: 1px solid #a28c5d; border-radius: 7px; color: #142c2c; background: #eacb8b; }
+.tutor-screen .tutor-move button:disabled { opacity: .5; }
+
+.destination.town.village .building.tutor {
+  left: 38%;
+  top: 51%;
+  width: 21%;
+  height: auto;
+  min-height: 48px;
+  align-content: end;
+}
+.building.tutor b {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  border: 1px solid #f1d49a;
+  background: #173b3b;
+  color: #fff0bf;
+  white-space: nowrap;
+}
+.building.tutor b::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  flex: none;
+  background: url("icons/move-tutor.png") center / contain no-repeat;
+  image-rendering: pixelated;
+}
+@media (max-width: 650px) {
+  .tutor-workspace { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .tutor-roster { grid-auto-flow: column; grid-auto-columns: minmax(123px, 44%); overflow-x: auto; }
+  .tutor-moves { max-height: none; }
+  .tutor-move { gap: 6px; }
+  .destination.town.village .building.tutor {
+    position: static;
+    grid-column: 1 / -1;
+    width: auto;
+    height: auto;
+    min-height: 46px;
+    align-content: center;
+    background: #173b3be8;
+    border: 1px solid #c3b082;
+    border-radius: 8px;
+  }
+}

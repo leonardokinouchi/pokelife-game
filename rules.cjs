@@ -171,9 +171,23 @@ function learn(mon, names, initial = false) {
   if (initial) mon.moves = mon.moves.slice(-4);
 }
 
+function tutorMoves(mon) {
+  return [...new Set(record(mon).moves.filter(([level]) => level <= mon.level)
+    .map(([, move]) => move))].filter(move => !mon.moves.includes(move) && Dex.moves.get(move).exists);
+}
+
+function canUseTM(mon, move) {
+  const species = dexById.get(record(mon).id);
+  return !mon.moves.includes(move) && Dex.species.getFullLearnset(species.id)
+    .some(data => data.learnset?.[idOf(move)]?.includes("9M"));
+}
+
 function resolveMove(mon, newMove, replacedMove) {
   if (mon.pendingMoves?.[0] !== newMove) return false;
-  if (replacedMove !== null) {
+  if (replacedMove === "" && mon.moves.length < 4) {
+    mon.moves = mon.moves.filter(move => move !== "struggle");
+    mon.moves.push(newMove);
+  } else if (replacedMove !== null) {
     const index = mon.moves.indexOf(replacedMove);
     if (index < 0) return false;
     mon.moves[index] = newMove;
@@ -597,7 +611,7 @@ module.exports = {
   laboratoryNatures,
   laboratoryAbilities,
   modifyTraining,
-  resolveMove,
+  tutorMoves, canUseTM, resolveMove,
   moveName: (id) => Dex.moves.get(id).name,
   evolve,
   heal,

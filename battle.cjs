@@ -3,6 +3,16 @@ const { Battle, Dex } = require("@pkmn/sim");
 const sides = ["p1", "p2", "p3", "p4"];
 const battleStatuses = new Set(["brn", "par", "slp", "frz", "psn", "tox"]);
 
+const evolutionItemIds = new Map(require("./data/rules.json").evolution
+  .filter(rule => rule.heldItem)
+  .map(rule => [Dex.items.get(rule.heldItem).id, rule.heldItem]));
+
+function revivalOptions(side) {
+  return side.pokemon.flatMap((pm, i) => pm.fainted
+    ? [{kind: "switch", command: "switch " + (i + 1), label: "Reanimar " + pm.name}]
+    : []);
+}
+
 function toTeamSet(mon) {
   const species = Dex.species.get(mon.species || mon.slug);
   if (!species.exists)
@@ -164,6 +174,14 @@ function typeMultiplier(type, target) {
   return 2 ** Dex.getEffectiveness(type, types);
 }
 
+const absorbingAbilities = {
+  Electric: ["voltabsorb", "motordrive", "lightningrod"],
+  Water: ["waterabsorb", "dryskin", "stormdrain"],
+  Fire: ["flashfire", "wellbakedbody"],
+  Grass: ["sapsipper"],
+  Ground: ["eartheater"],
+};
+
 function cpuMoveScore(battle, choice, attacker, defender) {
   const index = Number(choice.command.split(" ")[1]) - 1;
   const move = Dex.moves.get(attacker.side.activeRequest?.active?.[0]?.moves[index]?.id || "struggle");
@@ -177,6 +195,9 @@ function cpuMoveScore(battle, choice, attacker, defender) {
       return health >= .65 ? 14 : 0;
     return 1;
   }
+  const bypassAbility = move.ignoreAbility || attacker.hasAbility(["moldbreaker", "teravolt", "turboblaze"]);
+  if ((!bypassAbility || defender.hasItem("abilityshield")) &&
+      defender.hasAbility(absorbingAbilities[move.type] || [])) return -100;
   const physical = move.category === "Physical";
   const attack = attacker.getStat(physical ? "atk" : "spa", false, true);
   const defense = defender.getStat(physical ? "def" : "spd", false, true);
@@ -264,7 +285,7 @@ class BattleSession {
               1,
               Math.min(mon.maxhp, Math.round((pm.hp * mon.maxhp) / pm.maxhp)),
             );
-      mon.heldItem = pm.item;
+      mon.heldItem = evolutionItemIds.get(pm.item) || pm.item;
       mon.status = battleStatuses.has(pm.status) ? pm.status : "";
       mon.sleepTurns = mon.status === "slp" ? pm.statusState.time : undefined;
       mon.pp = Object.fromEntries(
@@ -277,6 +298,7 @@ class BattleSession {
     const side = this.engine.getSide(id);
     const req = side.activeRequest;
     if (this.engine.ended || !req || req.wait || side.isChoiceDone()) return [];
+    if (req.forceSwitch?.[0] && side.slotConditions[0].revivalblessing) return revivalOptions(side);
     const result = [];
     const active = req.active?.[0];
     for (const [i, move] of (active?.moves || []).entries()) {
@@ -304,11 +326,7 @@ class BattleSession {
       result.push({kind:"move", label:move.move, pp:0, maxpp:move.maxpp, disabled:true});
     if (!active?.trapped) {
       for (const [i, pm] of side.pokemon.entries()) {
-        if (
-          pm.isActive ||
-          (side.active[0]?.volatiles.revivalblessing ? !pm.fainted : pm.fainted)
-        )
-          continue;
+        if (pm.isActive || pm.fainted) continue;
         result.push({
           kind: "switch",
           command: "switch " + (i + 1),
@@ -331,6 +349,8 @@ class BattleSession {
     return side.active.flatMap((pm, slot) => {
       if (req.forceSwitch) {
         if (!req.forceSwitch[slot]) return [{name:pm.name, options:[{command:"pass", label:"Sem troca"}]}];
+        if (side.slotConditions[slot].revivalblessing)
+          return [{name:pm.name, forced:true, options:revivalOptions(side)}];
         const canPass = reserve.length < req.forceSwitch.filter(Boolean).length;
         return [{name:pm.name, forced:true, options:canPass ? [...switches, {command:"pass", label:"Deixar espaço vazio"}] : switches}];
       }

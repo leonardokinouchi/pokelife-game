@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const { randomInt } = require("node:crypto");
 const { silhouetteSpecies } = require("./rules.cjs");
 const isQuiz = kind => kind === "million" || kind === "pokemonQuiz";
@@ -279,14 +280,12 @@ function advanceMillion(room, now = Date.now()) {
 
   const ranked = room.players.map(p => ({ id: p.id, ...quiz.entries[p.id] })).sort((a, b) =>
     b.score - a.score || (a.finishedAt ?? quiz.deadline) - (b.finishedAt ?? quiz.deadline));
-  const prizes = ranked.length === 2 ? [650, 350] : [500, 300, 200];
-  quiz.results = ranked.map(({id, score}, index) => ({
-    id, score, prize: prizes[index] ?? 0,
-  }));
-  for (const p of room.players) p.money += quiz.results.find(result => result.id === p.id).prize;
-  const first = quiz.results[0];
-  if (first?.score > 0) {
-    const winner = room.players.find(p => p.id === first.id);
+  const prizes = awardMinigame(room, ranked.map(entry => ({
+    id:entry.id, score:entry.score, time:entry.finishedAt ?? quiz.deadline,
+  })));
+  quiz.results = prizes.map((row, index) => ({...row, score:ranked[index].score}));
+  for (const result of quiz.results.filter(row => row.rank === 1 && row.score > 0)) {
+    const winner = room.players.find(p => p.id === result.id);
     winner.minigameWins = (winner.minigameWins ?? 0) + 1;
   }
   return true;

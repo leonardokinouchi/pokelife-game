@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const {randomInt} = require("node:crypto");
 const {initFog, beginFog, moveFog, advanceFog, fogView} = require("./fog.cjs");
 
@@ -87,6 +88,7 @@ function finish(room) {
   game.results = scores.map(row => ({
     ...row, won:row.score > 0 && row.score === scores[0].score,
   }));
+  awardMinigame(room, game.results);
   for (const row of game.results.filter(row => row.won)) {
     const p = room.players.find(p => p.id === row.id);
     p.minigameWins = (p.minigameWins ?? 0) + 1;

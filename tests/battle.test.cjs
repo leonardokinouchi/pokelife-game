@@ -222,3 +222,106 @@ test("Earthquake shows both rivals and the adjacent ally as affected", () => {
   assert.deepEqual(earthquake.affected.sort(), [view.ownActive[1].uid, ...view.foeActive.map(mon => mon.uid)].sort());
   assert.equal(earthquake.target, null);
 });
+
+test("Trick transfers an evolution item using the shop and evolution identifier", () => {
+  const holder = {...pokemon("Onix", ["splash"]), heldItem:"metal-coat"};
+  const thief = pokemon("Alakazam", ["trick"]);
+  const battle = new BattleSession({p1:[thief], p2:[holder], seed});
+  assert.equal(holder.heldItem, "metal-coat");
+  battle.choose("p1", "move 1");
+  battle.choose("p2", "move 1");
+  assert.equal(thief.heldItem, "metal-coat");
+  assert.equal(holder.heldItem, "");
+});
+
+test("Revival Blessing can select a fainted active partner in doubles", () => {
+  const battle = new BattleSession({mode:"doubles",
+    p1:[pokemon("Pawmot", ["splash", "revival-blessing"]), pokemon("Magikarp", ["splash"], 1, 1)],
+    p2:[pokemon("Arcanine", ["extreme-speed", "splash"], 50), pokemon("Psyduck", ["splash"])], seed});
+  battle.choose("p1", "move 1, move 1");
+  battle.choose("p2", "move 1 2, move 1");
+  battle.choose("p1", "move 2, pass");
+  battle.choose("p2", "move 2, move 1");
+  assert.deepEqual(battle.view("p1").groups[0].options.map(c => c.command), ["switch 2"]);
+  battle.choose("p1", "switch 2, pass");
+  assert.ok(battle.view("p1").ownActive[1].hp > 0);
+});
+
+test("Lightning Rod redirects a multi battle attack from an ally and raises Special Attack", () => {
+  const battle = new BattleSession({mode:"multi",
+    p1:[pokemon("Jolteon", ["thunderbolt"])], p2:[pokemon("Squirtle", ["splash"])],
+    p3:[pokemon("Bulbasaur", ["splash"])], p4:[{...pokemon("Raichu", ["splash"]), ability:"lightningrod"}], seed});
+  battle.choose("p1", "move 1 1");
+  for (const side of ["p2", "p3", "p4"]) battle.choose(side, "move 1");
+  const view = battle.view("p4");
+  assert.equal(view.own.boosts.spa, 1);
+  for (const pm of view.ownActive) assert.equal(pm.hp, pm.maxhp);
+});
+
+test("Revival Blessing in singles restores a fainted reserve and resumes both trainers", () => {
+  const battle = new BattleSession({
+    p1:[pokemon("Magikarp", ["splash"], 1, 1), pokemon("Pawmot", ["revival-blessing"])],
+    p2:[pokemon("Arcanine", ["extreme-speed", "splash"], 50)], seed});
+  battle.choose("p1", "move 1");
+  battle.choose("p2", "move 1");
+  battle.choose("p1", "switch 2");
+  battle.choose("p1", "move 1");
+  battle.choose("p2", "move 2");
+  assert.deepEqual(battle.view("p1").choices.map(c => c.label), ["Reanimar Magikarp"]);
+  battle.choose("p1", "switch 2");
+  const revived = battle.engine.p1.pokemon.find(pm => pm.name === "Magikarp");
+  assert.equal(revived.hp, Math.floor(revived.maxhp / 2));
+  assert.equal(battle.view("p1").waiting, false);
+});
+
+test("Drizzle lets Electro Shot damage immediately, while Protect shields its target", () => {
+  for (const shield of [false, true]) {
+    const battle = new BattleSession({mode:"doubles",
+      p1:[pokemon("Archaludon", ["electro-shot"]), {...pokemon("Pelipper", ["splash"]), ability:"drizzle"}],
+      p2:[pokemon("Snorlax", [shield ? "protect" : "splash"]), pokemon("Psyduck", ["splash"])], seed});
+    battle.choose("p1", "move 1 1, move 1");
+    battle.choose("p2", "move 1, move 1");
+    const view = battle.view("p1");
+    assert.equal(view.own.boosts.spa, 1);
+    assert.equal(view.foe.hp < view.foe.maxhp, !shield);
+    assert.ok(view.groups[0].options.some(o => o.target?.name === "Snorlax"));
+  }
+});
+
+test("CPU respects Water Absorb and Mold Breaker when choosing an attack", () => {
+  for (const [ability, expected] of [["torrent", "Tackle"], ["moldbreaker", "Surf"]]) {
+    const battle = new BattleSession({cpu:true, seed,
+      p1:[{...pokemon("Quagsire", ["splash"]), ability:"waterabsorb"}],
+      p2:[{...pokemon("Blastoise", ["surf", "tackle"]), ability}]});
+    battle.choose("p1", "move 1");
+    assert.ok(battle.view("p1").log.includes("Blastoise usou " + expected + "."));
+  }
+});
+
+test("Electro Shot spends Power Herb into Protect, then charges across a saved turn", () => {
+  let battle = new BattleSession({
+    mode:"doubles",
+    p1:[{...pokemon("Archaludon", ["electro-shot"]), heldItem:"power-herb", ability:"stamina"},
+      pokemon("Bulbasaur", ["splash"])],
+    p2:[pokemon("Snorlax", ["protect", "tackle"]), pokemon("Psyduck", ["splash"])],
+    seed,
+  });
+  battle.choose("p1", "move 1 1, move 1");
+  battle.choose("p2", "move 1, move 1");
+  const hp = battle.engine.p2.active[0].hp;
+  assert.equal(hp, battle.engine.p2.active[0].maxhp);
+  assert.equal(battle.engine.p1.active[0].item, "");
+  assert.equal(battle.engine.p1.active[0].boosts.spa, 1);
+
+  battle.choose("p1", "move 1 1, move 1");
+  battle.choose("p2", "move 2 1, move 1");
+  assert.equal(battle.engine.p2.active[0].hp, hp);
+  assert.equal(battle.engine.p1.active[0].boosts.def, 1);
+  assert.equal(battle.engine.p1.active[0].boosts.spa, 2);
+
+  battle = BattleSession.restore(JSON.parse(JSON.stringify(battle.snapshot())));
+  battle.choose("p1", "move 1, move 1");
+  battle.choose("p2", "move 2 1, move 1");
+  assert.ok(battle.engine.p2.pokemon.find(mon => mon.name === "Snorlax").hp < hp);
+  assert.equal(battle.engine.p1.active[0].boosts.spa, 2);
+});

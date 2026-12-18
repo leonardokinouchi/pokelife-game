@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const { randomInt } = require("node:crypto");
 const { silhouetteSpecies, info } = require("./rules.cjs");
 
@@ -177,6 +178,8 @@ function newPairGame(room) {
 
 function finish(room) {
   room.pairGame.finished = true;
+  awardMinigame(room, room.pairGame.teams.flatMap(team =>
+    [team.guide, team.actor].map(id => ({id, score:Number(team.status === "won")}))));
   for (const team of room.pairGame.teams.filter(team => team.status === "won")) {
     for (const p of room.players.filter(p => p.id === team.guide || p.id === team.actor))
       p.minigameWins = (p.minigameWins ?? 0) + 1;

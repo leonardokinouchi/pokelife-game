@@ -50,7 +50,7 @@ test("economy respects action budgets, place, ownership and failed purchases", (
   command(r, p, "work");
   command(r, p, "enterShop");
   command(r, p, "shop", { item: "poke-ball", qty: 1 });
-  assert.equal(p.money, 0);
+  assert.equal(p.money, 20);
   const beforeTravel = p.actions;
   assert.throws(() => command(r, p, "move", { loc: "city99" }));
   assert.equal(p.actions, beforeTravel);
@@ -79,7 +79,7 @@ test("distant travel follows connected edges and is visible to the other player"
   assert.equal(p.actions, 10);
   const travel = view(r, observer).players.find(member => member.id === p.id).travel;
   assert.ok(travel.length > 1);
-  assert.equal(travel.length, p.walks);
+  assert.equal(travel.length, routeBetween("city1", "city8").length);
   let position = "city1";
   for (const [index, entry] of travel.entries()) {
     assert.equal(entry.step, index + 1);
@@ -93,7 +93,7 @@ test("distant travel follows connected edges and is visible to the other player"
   assert.throws(() => command(r, p, "move", { loc: "league1" }), /8 insígnias/);
 });
 
-test("free travel still counts all six crossings for fatigue", () => {
+test("travel leaves next-round actions intact", () => {
   const r = lobby(2), [p] = r.players;
   command(r, p, "start", {...options, rounds:2});
   readTutorials(r);
@@ -102,9 +102,8 @@ test("free travel still counts all six crossings for fatigue", () => {
   assert.equal(p.actions, 10);
   r.round = 2;
   require("../game.cjs").beginRound(r, () => 0);
-  assert.equal(r.cards[0].type, "fatigue");
-  command(r, p, "card", {id:r.cards[0].id});
-  assert.equal(p.actions, 8);
+  assert.ok(r.cards.every(card => card.type !== "fatigue"));
+  assert.equal(p.actions, 10);
 });
 test("expedition trades transfer once, allow finished trainers and expire at the phase boundary", () => {
   const r = lobby(2),
@@ -367,7 +366,7 @@ test("job promotions require two and three eligible Pokémon and every action pa
   assert.equal(Object.keys(view(r, p).jobs).length, 33);
   command(r, p, "hire", {job:"vendedor"});
   for (let i = 0; i < 3; i++) command(r, p, "work");
-  assert.equal(p.money, 300);
+  assert.equal(p.money, 360);
   assert.equal(p.jobProgress.vendedor, 200);
   const pikachu = rules.makeMon("pikachu", 15);
   p.party.push(pikachu);
@@ -380,7 +379,7 @@ test("job promotions require two and three eligible Pokémon and every action pa
   p.party.push(rules.makeMon("helioptile", 15));
   command(r, p, "hire", {job:"gerente"});
   command(r, p, "work");
-  assert.equal(p.money, 490);
+  assert.equal(p.money, 588);
   p.jobProgress.gerente = 400;
   assert.throws(() => command(r, p, "hire", {job:"administrador"}));
   p.party = ["pikachu", "helioptile", "meowth"].map(species => rules.makeMon(species, 30));
@@ -389,10 +388,10 @@ test("job promotions require two and three eligible Pokémon and every action pa
   const actions = p.actions;
   assert.throws(() => command(r, p, "work"), /2\/3/);
   assert.equal(p.actions, actions);
-  assert.equal(p.money, 490);
+  assert.equal(p.money, 588);
   rules.heal(p.party[2]);
   for (let i = 0; i < 3; i++) command(r, p, "work");
-  assert.equal(p.money, 1315);
+  assert.equal(p.money, 1578);
   assert.equal(p.jobProgress.administrador, 200);
   assert.equal(p.actions, actions - 3);
 });
@@ -415,7 +414,7 @@ test("field jobs require Pokémon of the right types and a specific workplace", 
   command(r, p, "hire", { job: "minerador" });
   command(r, p, "move", { loc: "biome3" });
   command(r, p, "work");
-  assert.equal(p.money, 145);
+  assert.equal(p.money, 174);
   assert.equal(p.jobProgress.minerador, 100);
   p.party = [];
   assert.throws(() => command(r, p, "work"));
@@ -448,26 +447,19 @@ test("round cards are private, ordered per trainer and resolved once", () => {
   a.party.push(rules.makeMon("abra"));
   b.party.push(rules.makeMon("onix"));
   const happiness = a.party[0].happiness;
-  const rolls = [0, 0, 0, 99, 0, 0, 99];
+  const rolls = [0, 0, 99, 0, 0, 99];
   beginRound(r, () => rolls.shift());
-  assert.deepEqual(r.cards.map(c => c.type), ["fatigue", "lazy", "lazy"]);
-  const first = r.cards[0].id;
-  assert.equal(view(r,a).roundCards.active.id, first);
-  assert.equal(view(r,a).roundCards.total, 2);
-  const bView = view(r,b).roundCards;
-  assert.deepEqual(bView.active, {id:r.cards[2].id, type:"lazy", name:b.party[0].name});
-  assert.equal(bView.total, 1);
-  assert.ok(!JSON.stringify(view(r,a)).includes(r.cards[2].id));
-  assert.ok(!JSON.stringify(view(r,b)).includes(first));
-  assert.throws(() => command(r, a, "card", {id:r.cards[1].id}));
+  assert.deepEqual(r.cards.map(c => c.type), ["lazy", "lazy"]);
+  const [first, second] = r.cards;
+  assert.equal(view(r,a).roundCards.active.id, first.id);
+  assert.equal(view(r,b).roundCards.active.id, second.id);
+  assert.ok(!JSON.stringify(view(r,a)).includes(second.id));
+  assert.throws(() => command(r, a, "card", {id:second.id}));
   assert.throws(() => command(r, a, "move", {loc:"biome1"}));
-  command(r, a, "card", {id:first});
-  assert.equal(view(r,a).roundCards.read, 1);
-  assert.equal(view(r,a).roundCards.active.id, r.cards[1].id);
-  assert.throws(() => command(r, a, "card", {id:first}));
-  command(r, a, "card", {id:r.cards[1].id});
-  command(r, b, "card", {id:r.cards[2].id});
-  assert.equal(a.actions,8);
+  command(r, a, "card", {id:first.id});
+  assert.throws(() => command(r, a, "card", {id:first.id}));
+  command(r, b, "card", {id:second.id});
+  assert.equal(a.actions,10);
   assert.equal(b.actions,10);
   assert.equal(a.party[0].status,"par");
   assert.equal(a.party[0].happiness, Math.max(0,happiness-10));
@@ -1025,9 +1017,9 @@ test("the market and dark auction support rooms with zero balance or bids", () =
   assert.equal(view(r,a).minigame, "market");
   command(r, a, "quiz", {answer:a.quiz.a * a.quiz.b});
   command(r, b, "quiz", {answer:0});
-  assert.equal(a.money, 180);
-  assert.equal(b.money, 0);
-  a.money = 0;
+  assert.equal(a.money, 360);
+  assert.equal(b.money, 180);
+  a.money = b.money = 0;
   startMinigame(r, "darkAuction");
   for (const p of r.players) command(r, p, "miniReady");
   assert.equal(view(r,a).auction.hidden, true);
@@ -1056,7 +1048,7 @@ test("auction lots scale with the room and unlock legendary and mythical Pokémo
   assert.equal(rules.auctionPokemon(20, () => rolls.shift()).shiny, false);
 });
 
-test("Pokémon quiz shares five distinct silhouettes and pays the top three", () => {
+test("Pokémon quiz shares five distinct silhouettes and pays every player", () => {
   const { startMinigame } = require("../game.cjs");
   const r = lobby(4);
   startMinigame(r, "pokemonQuiz");
@@ -1079,13 +1071,13 @@ test("Pokémon quiz shares five distinct silhouettes and pays the top three", ()
   }
   const finished = view(r, r.players[0]).million;
   assert.deepEqual(finished.results.map(result => [result.score, result.prize]),
-    [[5, 500], [4, 300], [3, 200], [2, 0]]);
+    [[5, 1000], [4, 600], [3, 400], [2, 200]]);
   assert.equal(finished.review[0].correct, quiz.questions[0].choices[quiz.questions[0].answer]);
   for (const p of r.players) command(r, p, "millionContinue");
   assert.equal(r.phase, "duelos");
 });
 
-test("million quiz hides answers, rejects repeated submissions and pays the top three once", () => {
+test("million quiz hides answers, rejects repeated submissions and pays every placement once", () => {
   const { startMinigame } = require("../game.cjs");
   const { advanceMillion } = require("../million.cjs");
   const r = lobby(4);
@@ -1109,9 +1101,9 @@ test("million quiz hides answers, rejects repeated submissions and pays the top 
     }
   }
   assert.deepEqual(quiz.results.map(({score, prize}) => [score, prize]),
-    [[5, 500], [4, 300], [2, 200], [0, 0]]);
+    [[5, 1000], [4, 600], [2, 400], [0, 200]]);
   assert.equal(advanceMillion(r, quiz.deadline), false);
-  assert.deepEqual(r.players.map((p, i) => p.money - balances[i]), [200, 500, 300, 0]);
+  assert.deepEqual(r.players.map((p, i) => p.money - balances[i]), [400, 1000, 600, 200]);
   assert.deepEqual(view(r, r.players[0]).players.map(p => p.points.minigames), [0, 5, 0, 0]);
   assert.equal(view(r, r.players[0]).million.review.length, 5);
   assert.deepEqual(view(r, r.players[0]).million.results.map(result => result.checks), [
@@ -1531,7 +1523,40 @@ test("research jobs are hired and worked at the same laboratory", () => {
   p.loc = "village3";
   command(r, p, "hire", {job:"assistente-pesquisa"});
   command(r, p, "work");
-  assert.equal(p.money, 150);
+  assert.equal(p.money, 180);
   p.loc = "village4";
   assert.throws(() => command(r, p, "work"));
+});
+test("shop TMs and village tutor use the saved move lesson flow", () => {
+  const r = lobby(2), p = r.players[0];
+  command(r, p, "start", options);
+  readTutorials(r);
+  const m = rules.makeMon("pikachu", 18);
+  p.party = [m];
+  p.money = 2000;
+  command(r, p, "enterShop");
+  command(r, p, "shop", {item:"tm-thunderbolt", qty:1});
+  const tm = {uid:m.uid, item:"tm-thunderbolt"};
+  p.items["tm-flamethrower"] = 1;
+  assert.throws(() => command(r, p, "item", {...tm, item:"tm-flamethrower"}), /incompatível/);
+  assert.equal(p.items["tm-flamethrower"], 1);
+  command(r, p, "item", tm);
+  assert.equal(view(r, p).you.moveLesson.move, "thunderbolt");
+  command(r, p, "resolveMove", {uid:m.uid, move:"thunderbolt", replace:null});
+  assert.equal(p.items[tm.item], 1);
+  m.moves.pop();
+  command(r, p, "item", tm);
+  command(r, p, "resolveMove", {uid:m.uid, move:"thunderbolt", replace:""});
+  assert.ok(m.moves.includes("thunderbolt"));
+  assert.equal(p.items[tm.item], 0);
+  const lesson = {uid:m.uid, move:"growl"};
+  assert.throws(() => command(r, p, "tutor", lesson), /Visite/);
+  p.loc = "village1";
+  assert.ok(view(r, p).tutor[m.uid].some(move => move.id === "growl"));
+  assert.throws(() => command(r, p, "tutor", {...lesson, move:"thunder"}));
+  command(r, p, "tutor", lesson);
+  const restored = structuredClone(r), trainer = restored.players[0];
+  command(restored, trainer, "resolveMove", {...lesson, replace:m.moves[0]});
+  assert.ok(trainer.party[0].moves.includes("growl"));
+  assert.equal(view(restored, trainer).you.moveLesson, null);
 });

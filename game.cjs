@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const { randomInt, randomUUID } = require("node:crypto");
 const rules = require("./rules.cjs");
 const { BattleSession } = require("./battle.cjs");
@@ -58,7 +59,7 @@ const careers = [
 const JOBS = Object.fromEntries(careers.flatMap(career => career.ranks.map(([id, name, pay], rank) => {
   const urban = ["center", "store"].includes(career.facility);
   return [id, {
-    name, pay, rank, facility: career.facility || "wild", place: career.place,
+    name, pay:Math.round(pay * 1.2), rank, facility: career.facility || "wild", place: career.place,
     types: career.types, labels: career.labels, level: career.levels[rank],
     happiness: career.happiness?.[rank] || 0,
     prior: rank ? career.ranks[rank - 1][0] : null,
@@ -152,6 +153,11 @@ const battleItems = {
 for (const [category, items] of Object.entries(battleItems))
   for (const [id, name, price] of items)
     SHOP[id] = { name, price, category, held: true };
+const tutorVillages = new Set(["village1", "village2", "village5"]);
+for (const move of ["protect", "swift", "thunderbolt", "ice-beam", "flamethrower", "energy-ball",
+  "shadow-ball", "earthquake", "rock-slide", "psychic", "water-pulse", "aerial-ace"]) {
+  SHOP["tm-" + move] = {name: "TM · " + rules.moveName(move), move, price: 600, category: "tm"};
+}
 const itemSprites = require("./data/item-sprites.json");
 const itemSummaries = {
   "poke-ball": "Usada para capturar Pokémon selvagens.",
@@ -166,6 +172,10 @@ for (const [id, item] of Object.entries(SHOP)) {
   item.sprite = Object.hasOwn(itemSprites, id);
   const data = Dex.items.get(id.replaceAll("-", ""));
   const megaForms = Object.values(data.megaStone || {});
+  if (item.category === "tm") {
+    item.summary = "Ensina " + rules.moveName(item.move) + " a um Pokémon compatível. Uso único.";
+    continue;
+  }
   item.summary = itemSummaries[id] || (megaForms.length
     ? "Permite a Mega Evolução para " + megaForms.join(" ou ") + " quando equipada ao Pokémon compatível."
     : item.category === "evolution" ? "Use em um Pokémon compatível para evoluí-lo." : data.shortDesc || data.desc || (item.held ? "Item para equipar em um Pokémon." : "Item da mochila."));
@@ -245,7 +255,6 @@ function player(name, avatar = "mar") {
     avatar: Object.hasOwn(avatars, avatar) ? avatar : "mar",
     travel: [],
     travelStep: 0,
-    walks: 0,
     battled: false,
     actions: 10,
     loc: "city1",
@@ -399,6 +408,11 @@ function view(r, p) {
       requirement: jobRequirement(p, job),
     }])),
     shop: SHOP,
+    tmTargets: expedition ? Object.fromEntries(Object.entries(p.items)
+      .filter(([id, count]) => count > 0 && SHOP[id]?.category === "tm")
+      .map(([id]) => [id, all(p).filter(m => rules.canUseTM(m, SHOP[id].move)).map(m => m.uid)])) : {},
+    tutor: expedition && tutorVillages.has(p.loc) ? Object.fromEntries(all(p).map(m =>
+      [m.uid, rules.tutorMoves(m).map(moveLessonDetails)])) : null,
     healCost: HEAL_COST,
     laboratory: hasLaboratory(p.loc) ? {
       cost: LAB_COST,
@@ -466,6 +480,7 @@ function view(r, p) {
     minigame: r.phase === "minigame" ? r.minigame || "market" : null,
     miniReady: r.phase === "minigame" ? r.miniReady : null,
     race: r.phase === "minigame" && r.minigame === "race" ? r.race : null,
+    minigamePrizes: r.phase === "minigame" ? r.minigamePrizes : undefined,
     auction: r.phase === "minigame" && isAuction(r.minigame) ? auctionView(r) : null,
     minigameOptions: r.phase === "minigame"
       ? (r.minigameOptions ?? roomMinigames(r)).filter(kind => !archivedMinigames.has(kind)) : null,
@@ -485,14 +500,14 @@ function addCard(r, p, type, target) {
 
 function pendingCards(r) {
   // Older saves record resolved cards as a prefix of the shared queue.
-  return r.cards.slice(r.cardIndex ?? 0).filter(card => !card.confirmed);
+  return r.cards.slice(r.cardIndex ?? 0).filter(card => !card.confirmed && card.type !== "fatigue");
 }
 
 function roundCardView(r, p) {
   const own = pendingCards(r).filter(card => card.owner === p.id);
   const active = own[0];
   if (!active) return null;
-  const total = r.cards.filter(card => card.owner === p.id).length;
+  const total = r.cards.filter(card => card.owner === p.id && card.type !== "fatigue").length;
   return {
     active: {id: active.id, type: active.type, name: active.name},
     read: total - own.length,
@@ -516,7 +531,6 @@ function beginRound(r, roll = randomInt) {
           addCard(r, p, "unhappy", pokemon);
       }
       delete p.unhappyPokemon;
-      if (p.walks > 5 && roll(100) < 80) addCard(r, p, "fatigue");
       if (!p.battled && p.party.length && roll(100) < 20)
         addCard(r, p, "lazy", p.party[roll(p.party.length)]);
       if (!p.restartKitUsed && !p.party.length && !p.box.length && p.money < SHOP["poke-ball"].price &&
@@ -525,14 +539,12 @@ function beginRound(r, roll = randomInt) {
       if (p.party.length >= 2 && roll(100) < 40) addCard(r, p, "quiet-camp");
       if (roll(100) < 20) addCard(r, p, "dusk-expedition");
     }
-    p.walks = 0;
     p.battled = false;
   }
   r.phase = "actions";
 }
 
 function resolveCard(p, card) {
-  if (card.type === "fatigue") p.actions -= 2;
   if (card.type === "lazy") {
     const target = p.party.find((m) => m.uid === card.target);
     target.happiness = Math.max(0, target.happiness - 10);
@@ -627,6 +639,7 @@ function startMinigame(r, kind) {
   }
   r.minigameOptions = options;
   r.phase = "minigame";
+  delete r.minigamePrizes;
   r.minigame = kind;
   r.miniReady = [];
   delete r.race;
@@ -710,6 +723,7 @@ function advanceRace(r, now = Date.now()) {
       for (const p of r.players) {
         if (race.winners.includes(p.id)) p.minigameWins = (p.minigameWins ?? 0) + 1;
       }
+      awardMinigame(r, r.players.map(p => ({id:p.id, score:race.winners.includes(p.id) ? impactAt + 1 : race.runners[p.id].eliminatedAt})));
       race.endedAt = impactAt;
       break;
     }
@@ -873,6 +887,9 @@ function advanceAuction(r, now = Date.now()) {
   if (auction.results.length === auction.lots.length) {
     if (auction.nextAt == null) return false;
     auction.nextAt = null;
+    awardMinigame(r, r.players.map(p => ({
+      id:p.id, score:Number(auction.results.some(lot => lot.winner === p.id && !lot.automatic)),
+    })));
     return true;
   }
   if (auction.results.length) Object.assign(auction, { amount: 0, leader: null, passed: [] });
@@ -1081,6 +1098,11 @@ function takeAction(r, p, k, d) {
     p.jobProgress[p.job] = (p.jobProgress[p.job] || 0) + xp;
     p.money += job.pay;
     p.notice = "Trabalho concluído. Você ganhou ₽ " + job.pay + " e " + xp + " XP.";
+  } else if (k === "tutor") {
+    check(tutorVillages.has(p.loc), "Visite o tutor de golpes.");
+    const m = mon(p, d.uid);
+    check(rules.tutorMoves(m).includes(d.move), "Esse golpe não está disponível para este Pokémon.");
+    m.pendingMoves = [d.move];
   } else if (k === "modifyPokemon") {
     check(hasLaboratory(p.loc), "Visite um laboratório.");
     check(p.money >= LAB_COST, "Saldo insuficiente para a modificação.");
@@ -1194,6 +1216,11 @@ function takeAction(r, p, k, d) {
     if (d.item === "potion") {
       check(m.hp > 0 && m.hp < m.maxhp, "Escolha um Pokémon ferido.");
       m.hp = Math.min(m.maxhp, m.hp + 20);
+    } else if (SHOP[d.item].category === "tm") {
+      const move = SHOP[d.item].move;
+      check(rules.canUseTM(m, move), "Esse Pokémon já conhece o golpe ou é incompatível com a TM.");
+      m.pendingMoves = [move];
+      m.pendingTM = d.item;
     } else if (SHOP[d.item]?.held) {
       if (m.heldItem) p.items[m.heldItem] = (p.items[m.heldItem] || 0) + 1;
       m.heldItem = d.item;
@@ -1379,6 +1406,10 @@ function execute(r, p, k, d = {}) {
     if (k === "resolveMove") {
       check(learning && learning.uid === d.uid &&
         rules.resolveMove(learning, d.move, d.replace), "Escolha de golpe inválida.");
+      if (learning.pendingTM) {
+        if (d.replace === null) p.items[learning.pendingTM] = (p.items[learning.pendingTM] || 0) + 1;
+        delete learning.pendingTM;
+      }
       return;
     }
     check(!learning, "Decida se quer aprender o novo golpe primeiro.");
@@ -1486,7 +1517,6 @@ function execute(r, p, k, d = {}) {
         p.travel.push({ from: p.loc, loc, step: ++p.travelStep });
         p.loc = loc;
       }
-      p.walks += route.length;
       p.travel = p.travel.slice(-10);
       return;
     }
@@ -1647,11 +1677,9 @@ function execute(r, p, k, d = {}) {
     }
     check(k === "quiz", "Responda ao desafio.");
     const ok = Number(d.answer) === p.quiz.a * p.quiz.b;
-    if (ok) {
-      p.money += 180;
-      p.minigameWins = (p.minigameWins ?? 0) + 1;
-    }
-    p.notice = ok ? "Resposta certa! ₽ 180." : "Resposta incorreta.";
+    p.money += ok ? 360 : 180;
+    if (ok) p.minigameWins = (p.minigameWins ?? 0) + 1;
+    p.notice = ok ? "Resposta certa! ₽ 360." : "Participação: ₽ 180.";
     p.shopVisit = null;
     p.done = true;
     next(r);

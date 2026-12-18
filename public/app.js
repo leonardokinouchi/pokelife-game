@@ -8,8 +8,8 @@ const esc = (v) =>
         c
       ],
   );
-const btn = (text, action, data = {}, kind = "", item) =>
-  '<button class="' +
+const btn = (text, action, data = {}, kind = "", item, disabled = false) =>
+  '<button' + (disabled ? ' disabled' : '') + ' class="' +
   kind +
   '" data-action="' +
   action +
@@ -242,7 +242,6 @@ async function request(payload) {
 }
 const cardArt = {
   tutorial: ["Tutorial", "city-pixel.png", "compass"],
-  fatigue: ["Cansaço", "neve-pixel.png", "footprints"],
   lazy: ["Pokémon preguiçoso", "campo-pixel.png", "moon"],
   unhappy: ["Pokémon infeliz", "campo-pixel.png", "moon"],
   "cruel-trainer": ["Treinador do mal", "neve-pixel.png", "footprints"],
@@ -265,7 +264,6 @@ function renderCard(s) {
     const [title, art, icon] = cardArt[card.type];
     const text = {
       tutorial: "Vá ao posto de trabalho, escolha uma vaga e trabalhe no local indicado. Com seu primeiro salário, compre Poké Bolas e explore um bioma para tentar sua primeira captura.",
-      fatigue: "Você percorreu mais de cinco trechos na última expedição. Comece esta rodada com duas ações a menos.",
       lazy: (card.name || "") + " passou a rodada sem batalhar com seu treinador. Perde 10 de felicidade e fica paralisado.",
       unhappy: card.name + " terminou a rodada passada com menos de 50 de felicidade. Se continuar abaixo de 50 ao fim desta rodada, ele pode fugir. Acaricie seu Pokémon para aumentar a felicidade.",
       "cruel-trainer": card.name + " fugiu por estar muito infeliz e saiu da sua coleção de Pokémon.",
@@ -382,10 +380,10 @@ function renderMoveLesson(s) {
     '" tabindex="0" aria-description="' + esc(details(move)) + '">' + esc(move.name) + '</span>';
   dialog.innerHTML = '<h2 id="moveLessonTitle">Aprender golpe</h2><p>' +
     esc(lesson.pokemon) + ' quer aprender ' + name(lesson) +
-    '. Escolha o slot a substituir.</p><div class="move-lesson-options">' +
+    (lesson.known.length < 4 ? '. Há um slot disponível.' : '. Escolha o slot a substituir.') + '</p><div class="move-lesson-options">' +
     lesson.known.map((move, index) => '<article><small>Slot ' + (index + 1) + '</small>' +
       name(move) + btn("Substituir", "resolveMove", {...choice, replace:move.id}) + '</article>').join("") +
-    '</div><footer>' + btn("Não aprender", "resolveMove", {...choice, replace:null}) + '</footer>';
+    '</div><footer>' + (lesson.known.length < 4 ? btn("Aprender", "resolveMove", {...choice, replace:""}, "primary") : "") + btn("Não aprender", "resolveMove", {...choice, replace:null}) + '</footer>';
   if (!dialog.open) dialog.showModal();
   dialog.querySelector("button").focus();
 }
@@ -654,18 +652,32 @@ function actionsRemaining(p) {
 function actionBalance(p) {
   return '<span class="action-balance">' + actionsRemaining(p) + '</span>';
 }
+function itemTargetOptions(targets, item) {
+  const compatible = state.tmTargets?.[item];
+  const choices = compatible ? targets.filter(m => compatible.includes(m.uid)) : targets;
+  return choices.length ? choices.map(m => opt(m.uid, m.name)).join("") :
+    '<option value="">Nenhum Pokémon compatível</option>';
+}
+document.addEventListener("change", event => {
+  const form = event.target.closest("[data-item-use]");
+  if (!form || event.target.id !== form.id + "Item") return;
+  const target = $(form.id + "Mon");
+  target.innerHTML = itemTargetOptions([...state.you.party, ...state.you.box], event.target.value);
+  form.querySelector("button").disabled = !target.value;
+});
+
 function itemUseForm(p, id) {
   if (state.phase !== "actions" || p.done || p.enc) return "";
   const targets = [...p.party, ...p.box];
   const usable = Object.entries(p.items).filter(([item, qty]) =>
     qty > 0 && state.shop[item] && !item.endsWith("-ball"));
   if (!targets.length || !usable.length) return "";
-  return '<details class="task" id="' + id + '"><summary>' +
+  return '<details data-item-use class="task" id="' + id + '"><summary>' +
     (p.eliteRun == null ? "Usar item" : "Usar item no intervalo") + '</summary>' +
     '<label>Item' + select(id + "Item", usable.map(([item, qty]) =>
       opt(item, state.shop[item].name + " ×" + qty)).join("")) + '</label>' +
-    '<label>Pokémon' + select(id + "Mon", targets.map((m) => opt(m.uid, m.name)).join("")) +
-    '</label>' + btn("Aplicar", "useItem", { form: id }) + '</details>';
+    '<label>Pokémon' + select(id + "Mon", itemTargetOptions(targets, usable[0][0])) +
+    '</label>' + btn("Aplicar", "useItem", { form: id }, "", null, state.tmTargets?.[usable[0][0]]?.length === 0) + '</details>';
 }
 
 function teamPanel() {
@@ -1268,10 +1280,19 @@ document.addEventListener("click", (e) => {
     k = "item";
     d.item = v("pokemonHeldChoice");
   }
+  if (k === "tutorSelect") {
+    tutorSelection = d.uid;
+    render();
+    document.querySelector('.tutor-pokemon[aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
   if (k === "duelForfeit" && !window.confirm("Desistir do duelo? O outro lado vence.")) return;
   if (k === "groupMove" || k === "groupPick") {
     const battle = state.duel?.battle;
     if (busy || battlePlayback || !battle?.groups[d.slot]) return;
+    const group = battle.groups[d.slot];
+    if (k === "groupPick" && !group.options.some(option => option.command === d.command &&
+        !option.disabled && !groupOptionTaken(battle.groups, d.slot, option))) return;
     groupDraft.slot = d.slot;
     groupDraft.move = k === "groupMove" ? d.move : "";
     if (k === "groupPick") {
@@ -1318,6 +1339,7 @@ document.addEventListener("click", (e) => {
 const shopCart = new Map();
 const personalPanels = new Set(["team", "box", "bag", "profile"]);
 let personalDrawer = "";
+let tutorSelection = "";
 let drawer = "",
   activeFacility = "",
   shopItem = "",
@@ -1494,7 +1516,7 @@ function initializeScreen() {
     if (b.hasAttribute("data-checkout") && shopCart.size)
       act("shop", { lines: [...shopCart.values()] });
     if (b.dataset.facility === "center" || b.dataset.facility === "post" ||
-        b.dataset.facility === "lab") {
+        b.dataset.facility === "lab" || b.dataset.facility === "tutor") {
       activeFacility = b.dataset.facility;
       drawer = "facility";
       render();
@@ -1692,6 +1714,15 @@ function groupPick(group, index) {
     (enabled.length === 1 && enabled[0].command === "pass" ? enabled[0] : null);
 }
 
+function groupOptionTaken(groups, slot, option) {
+  if (option.kind === "switch")
+    return groups.some((group, index) => index !== slot && groupPick(group, index)?.command === option.command);
+  // When two slots need replacements but only one Pokémon can switch in, one slot can pass.
+  return option.command === "pass" && groups[slot].forced && groups[slot].options.some(o => o.kind === "switch") &&
+    groups.some((group, index) => index !== slot && group.forced &&
+      group.options.some(o => o.kind === "switch") && groupPick(group, index)?.command === "pass");
+}
+
 function refreshGroupControls() {
   $("groupControls").innerHTML = renderGroupControls(state.duel.battle);
   const battle = state.duel.battle;
@@ -1707,7 +1738,7 @@ function renderGroupControls(battle) {
   const duel = state.duel;
   if (!battle || !duel) return "";
   const key = [state.code, state.round, battle.turn, duel.commandVersion, battle.groups.map(g => Boolean(g.forced)).join(",")].join(":");
-  if (groupDraft.key !== key) groupDraft = {key, slot:0, move:"", picks:{}};
+  if (groupDraft.key !== key) groupDraft = {key, slot:-1, move:"", picks:{}};
   const groups = battle.groups;
   const waiting = (duel.trainers || []).filter(t => !battle.readySides.includes(t.side));
   const pending = waiting.map(t => state.players.find(p => p.id === t.id)?.name).filter(Boolean);
@@ -1742,8 +1773,8 @@ function renderGroupControls(battle) {
     '</div>' + (combatMenu === "move" && menu ? '<h3 class="dual-active-name">Golpes de ' + esc(group.name) +
       '</h3><div class="dual-command-grid dual-moves" aria-label="Golpes">' + menu + '</div>' : '') +
     (combatMenu === "switch" && other.length ? '<div class="dual-command-grid" aria-label="Trocas">' + other.map(option =>
-      option.kind === "switch" && groups.some((g,i) => i !== slot && groupPick(g,i)?.command === option.command)
-        ? '<button type="button" disabled>' + esc(option.label) + ' · Já selecionado</button>'
+      groupOptionTaken(groups, slot, option)
+        ? '<button type="button" disabled>' + esc(option.label) + '</button>'
         : btn(option.kind === "switch" ? "Trocar · " + option.label : option.label, "groupPick", {slot, command:option.command})).join("") +
       '</div>' : '') +
     partnerStatus + '</div>';
@@ -1920,8 +1951,8 @@ const miniInstructions = {
   auction: "Há um lote a menos que o número de treinadores. Dê um lance ou passe. Ao comprar um Pokémon, você sai da disputa. Sem lances, o jogo sorteia o lote entre quem ainda não comprou, por até ₽ 1.",
   darkAuction: "Há um lote a menos que o número de treinadores. Você vê só a silhueta até a venda. Ao comprar um Pokémon, você sai da disputa. Sem lances, o jogo sorteia o lote entre quem ainda não comprou, por até ₽ 1.",
   race: "Aperte quando o obstáculo chegar à marca. Os obstáculos ficam mais próximos e exigem mais precisão. Um choque elimina você. Se mais de um jogador chegar ao fim, eles empatam.",
-  million: "Responda a cinco perguntas em 45 segundos. Mais acertos valem o primeiro lugar. Em caso de empate, quem terminar mais rápido fica na frente. Os três primeiros dividem ₽ 1.000.",
-  pokemonQuiz: "Identifique cinco Pokémon pelas silhuetas em 45 segundos. Quem acertar mais vence. Em caso de empate, quem terminar mais rápido fica na frente. Até três jogadores dividem ₽ 1.000.",
+  million: "Responda a cinco perguntas em 45 segundos. Mais acertos valem o primeiro lugar. Em caso de empate, quem terminar mais rápido fica na frente. Todos recebem conforme a classificação.",
+  pokemonQuiz: "Identifique cinco Pokémon pelas silhuetas em 45 segundos. Quem acertar mais vence. Em caso de empate, quem terminar mais rápido fica na frente. Todos recebem conforme a classificação.",
   wires: "Em dupla, cortem quatro fios na ordem indicada em até 60 segundos. Uma pessoa lê o manual e repassa as instruções por voz. A outra vê e corta os fios. Um corte errado, fora da janela ou o fim do tempo provoca um choque.",
   guess: "Uma pessoa lê as fitas das Butterfree e repassa as pistas. Só as Butterfree shiny carregam pistas verdadeiras. A outra pessoa digita o nome do Pokémon. Vocês têm 60 segundos e a primeira dupla a acertar ganha.",
   magnetic: "Use as setas ou WASD para fugir das casas marcadas antes da descarga. Sobreviva por até 50 segundos.",
@@ -2180,8 +2211,8 @@ function renderMillion(s) {
     }
     const players = new Map(s.players.map(p => [p.id, p]));
     return '<div class="million-board"><h3>Classificação</h3><ol class="million-ranking">' +
-      quiz.results.map(({id, score, prize}) =>
-        '<li' + (id === s.you.id ? ' class="million-you"' : '') + '>' +
+      quiz.results.map(({id, score, prize, rank}, index) =>
+        '<li value="' + (rank ?? index + 1) + '"' + (id === s.you.id ? ' class="million-you"' : '') + '>' +
         trainerSprite(players.get(id)?.avatar, "million-avatar") + '<strong>' + esc(players.get(id)?.name) +
         '</strong>' + millionScorebar(score, quiz.total) + ' <b>' +
         (prize ? '₽ ' + prize : '—') + '</b></li>').join("") +
@@ -2823,6 +2854,11 @@ function renderMinigame(s) {
         '<label>Total em ₽<input id="answer" type="number" min="0" inputmode="numeric"></label>' +
         btn("Responder", "answer", {}, "primary") + '</div>';
   } else content = renderAuction(s);
+  if (s.minigamePrizes && !s.million) {
+    content += '<section class="mini-result"><h3>Premiação</h3><ul>' + s.minigamePrizes.map(row =>
+      '<li>' + row.rank + 'º · ' + esc(s.players.find(player => player.id === row.id)?.name || "") +
+      ' · ₽ ' + row.prize + '</li>').join("") + '</ul></section>';
+  }
   screen.innerHTML = '<div class="mini-shell"><div class="mini-heading"><span>Rodada ' + s.round +
     '</span><h2>' + esc(title) + '</h2></div>' + content + '</div>';
   if ($("pairGuessSpecies")) loadGuessSpecies();
@@ -3413,7 +3449,7 @@ function fullFacility(title, body, footer = "", theme = activeFacility, portrait
 const shopFilters = [
   ["all", "Todos", "grid"], ["heal", "Poções", "map-lab"], ["balls", "Bolas", "ball"],
   ["stones", "Pedras", "gem"], ["evolution", "Evolução", "dna"], ["berry", "Bagas", "berry"],
-  ["combat", "Combate", "swords"], ["held", "Equipáveis", "backpack"],
+  ["combat", "Combate", "swords"], ["held", "Equipáveis", "backpack"], ["tm", "TMs", "layers"],
 ];
 const shopSorts = [
   ["default", "Ordem da loja"], ["name", "Nome (A–Z)"],
@@ -3706,8 +3742,39 @@ function laboratoryScreen(p) {
     workOption(p, "lab") + '</footer></section>';
 }
 
+function tutorScreen(p) {
+  const pokemon = [...p.party, ...p.box];
+  const selected = pokemon.find(mon => mon.uid === tutorSelection) ||
+    pokemon.find(mon => state.tutor[mon.uid]?.length) || pokemon[0];
+  tutorSelection = selected?.uid || "";
+  const roster = pokemon.map(mon => '<button type="button" class="tutor-pokemon" data-action="tutorSelect" data-args="' +
+    esc(JSON.stringify({uid:mon.uid})) + '" aria-pressed="' + (mon === selected) + '">' +
+    sprite(mon) + '<span><strong>' + esc(mon.name) + '</strong><small>Nv. ' + mon.level +
+    (p.party.includes(mon) ? '' : ' · Box') + '</small></span></button>').join("");
+  const moves = (state.tutor[tutorSelection] || []).map(move => {
+    const stats = [moveCategories[move.category], move.basePower && 'Poder ' + move.basePower,
+      typeof move.accuracy === "number" ? move.accuracy + '% precisão' : '', move.pp + ' PP'].filter(Boolean);
+    return '<li class="tutor-move"><div><strong>' + esc(move.name) +
+      '</strong><small>' + esc(stats.join(' · ')) + '</small></div><span class="tutor-type" data-type="' +
+      esc(move.type.toLowerCase()) + '">' + esc(moveTypes[move.type] || move.type) + '</span>' +
+      btn("Aprender", "tutor", {uid:tutorSelection, move:move.id}, "", null, p.done || p.actions < 1) + '</li>';
+  }).join("");
+  return '<section class="tutor-screen" data-theme="tutor" aria-label="Tutor de golpes">' +
+    '<header class="tutor-hero"><div><h2>Tutor de golpes</h2><p>Reaprenda golpes do nível atual ou anterior.</p></div>' +
+    '<span>1 ação por aula · ' + p.actions + ' disponíveis</span></header>' +
+    '<div class="tutor-workspace"><section class="tutor-panel" aria-labelledby="tutor-roster-title">' +
+    '<h3 id="tutor-roster-title">Seus Pokémon</h3><div class="tutor-roster">' +
+    (roster || '<p>Capture um Pokémon para começar.</p>') + '</div></section>' +
+    '<section class="tutor-panel" aria-labelledby="tutor-moves-title"><h3 id="tutor-moves-title">' +
+    (selected ? 'Golpes de ' + esc(selected.name) : 'Golpes disponíveis') + '</h3>' +
+    (moves ? '<ul class="tutor-moves">' + moves + '</ul>' :
+      '<p>' + (selected ? 'Nenhum golpe para reaprender neste nível.' : 'Escolha um Pokémon para ver seus golpes.') + '</p>') +
+    '</section></div></section>';
+}
+
 function facilityScreen() {
   const p = state.you;
+  if (activeFacility === "tutor" && state.tutor) return tutorScreen(p);
   if (activeFacility === "post") return jobPost(p);
   if (activeFacility === "center") return pokemonCenter(p);
   if (activeFacility === "lab") return laboratoryScreen(p);
@@ -3856,7 +3923,7 @@ function locationScene() {
   const town = location.kind !== "biome";
   const titles = {
     ...facilityNames,
-    gym: "Ginásio",
+    tutor: "Tutor de golpes", gym: "Ginásio",
   };
   const building = (id) =>
     '<button class="building ' + id + '" data-facility="' + id + '"><b>' +
@@ -3874,7 +3941,7 @@ function locationScene() {
   return '<section class="destination ' + (town ? "town " + location.kind : "wild") +
     '" style="background-image:url(scenes/' + art + ')"><h2>' + esc(location.name) +
     "</h2><small>" + actionsRemaining(p) + "</small>" +
-    (town ? building("center") + building("store") + gym +
+    (town ? building("center") + building("store") + (state.tutor ? building("tutor") : "") + gym +
       (location.kind === "city" ? building("post") : "") : biomeActions(p)) +
     (town && facility ? '<section class="job-panel facility-panel" aria-labelledby="facility-title">' +
       '<div class="job-panel-heading"><h3 id="facility-title">' + esc(titles[facility]) + '</h3>' +

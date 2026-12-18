@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const { randomInt } = require("node:crypto");
 const { silhouetteSpecies } = require("./rules.cjs");
 
@@ -29,6 +30,7 @@ function beginAlphabet(game, now = Date.now()) {
 function finishAlphabet(room) {
   const game = room.alphabet;
   game.winners = game.order.filter(id => !game.eliminated.includes(id));
+  awardMinigame(room, game.order.map(id => ({id, score:game.winners.includes(id) ? game.order.length : game.eliminated.indexOf(id)})));
   for (const p of room.players.filter(p => game.winners.includes(p.id)))
     p.minigameWins = (p.minigameWins ?? 0) + 1;
 }

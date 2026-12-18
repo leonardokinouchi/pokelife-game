@@ -1,3 +1,4 @@
+const { awardMinigame } = require("./minigame-prizes.cjs");
 const {randomInt} = require("node:crypto");
 
 const directions = {
@@ -61,6 +62,7 @@ function advanceFog(room, now) {
       game.results = entries.sort(([, a], [, b]) => b.survived - a.survived).map(([id, p]) => ({
         id, score:p.survived, won:p.survived === best,
       }));
+      awardMinigame(room, game.results);
       for (const {id, won} of game.results)
         if (won) {
           const player = room.players.find(p => p.id === id);

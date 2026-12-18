@@ -164,6 +164,8 @@ function boxScreen() {
     boxPageMarkup(p, boxPage, slot) + '</section>';
 }
 function itemArt(id) {
+  if (id.startsWith("tm-"))
+    return '<img class="itemArt" alt="" src="items/technique-disc.png">';
   const available = state.shop[id]?.sprite || id === "master-ball";
   return available
     ? '<img class="itemArt" alt="" src="items/' + encodeURIComponent(id) + '.png">'
