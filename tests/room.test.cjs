@@ -924,28 +924,38 @@ test("both auctions require every player to have more than 100 for the draw", ()
   assert.equal(view(r, a).auction.total, 1);
 });
 
-test("the same campaign draws each eligible minigame once and skips an exhausted draw", () => {
+test("a 30-round campaign keeps drawing without repeats within cycles or at the cycle boundary", () => {
   const {deserialize, serialize} = require("node:v8");
-  const {eligibleMinigames, startMinigame} = require("../game.cjs");
+  const {eligibleMinigames} = require("../game.cjs");
   let r = lobby(2);
-  const eligible = eligibleMinigames(2, false);
+  r.rounds = 30;
+  r.mini = true;
+  const eligible = eligibleMinigames(2, true);
   const drawn = new Set();
-  for (let round = 1; round <= eligible.length; round++) {
+  let previous;
+  for (let round = 1; round <= 29; round++) {
     r.round = round;
-    startMinigame(r);
+    r.phase = "actions";
+    for (const trainer of r.players) {
+      trainer.money = 101;
+      command(r, trainer, "finish");
+    }
     assert.equal(r.phase, "minigame");
-    assert.deepEqual(view(r, r.players[0]).minigameOptions, eligible.filter(kind => !drawn.has(kind)));
+    assert.notEqual(r.minigame, previous);
     assert.ok(!drawn.has(r.minigame));
     drawn.add(r.minigame);
+    assert.deepEqual(r.drawnMinigames, [...drawn]);
+    if (drawn.size === eligible.length) {
+      assert.deepEqual([...drawn].sort(), eligible.slice().sort());
+      drawn.clear();
+    }
+    previous = r.minigame;
     r = deserialize(serialize(r));
   }
-  assert.deepEqual(r.drawnMinigames, [...drawn]);
-  r.round++;
-  r.rounds = r.round + 1;
+  r.round = 30;
   r.phase = "actions";
   for (const trainer of r.players) command(r, trainer, "finish");
-  assert.equal(r.phase, "duelos");
-  assert.deepEqual(r.drawnMinigames, [...drawn]);
+  assert.equal(r.phase, "final");
 });
 
 test("legacy campaigns exclude their last minigame and draw newly eligible auctions", () => {

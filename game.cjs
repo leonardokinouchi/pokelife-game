@@ -632,8 +632,14 @@ function startMinigame(r, kind) {
   if (kind === undefined) {
     // Older saves kept only the most recent minigame.
     const drawn = r.drawnMinigames ??= r.minigame ? [r.minigame] : [];
-    options = options.filter(option => !drawn.includes(option));
     if (!options.length) return pair(r);
+    const remaining = options.filter(option => !drawn.includes(option));
+    if (remaining.length) {
+      options = remaining;
+    } else {
+      drawn.length = 0;
+      if (options.length > 1) options = options.filter(option => option !== r.minigame);
+    }
     kind = options[randomInt(options.length)];
     drawn.push(kind);
   }
