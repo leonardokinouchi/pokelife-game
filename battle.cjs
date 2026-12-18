@@ -343,7 +343,8 @@ class BattleSession {
         const details = {name:move.move, type, category, basePower, accuracy, shortDesc, pp:move.pp, maxpp:move.maxpp};
         if (move.disabled || move.pp === 0) return [{...details, label:move.move, disabled:true}];
         const base = "move " + (i + 1);
-        const targetType = move.target || Dex.moves.get(move.id).target;
+        // Forced continuations omit the target and reuse the simulator's stored target.
+        const targetType = move.target;
         const needsTarget = this.engine.actions.targetTypeChoices(targetType);
         const valid = this.engine.sides.flatMap(s => s.active).filter(target =>
           target && this.engine.validTarget(target, pm, targetType));

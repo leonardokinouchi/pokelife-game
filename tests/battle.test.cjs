@@ -163,6 +163,31 @@ test("double battles require a legal move and target for each active Pokémon", 
   assert.ok(battle.view("p1").turn > view.turn);
 });
 
+test("Electro Shot keeps its original target after restoring a doubles battle mid-charge", () => {
+  const battle = new BattleSession({
+    mode: "doubles",
+    p1: [pokemon("Archaludon", ["protect", "electro-shot"]), pokemon("Bulbasaur", ["splash"])],
+    p2: [pokemon("Rattata", ["splash"]), pokemon("Squirtle", ["splash"])],
+    seed,
+  });
+  const initial = battle.view("p1");
+  battle.choose("p1", "move 2 2, move 1");
+  battle.choose("p2", "move 1, move 1");
+  const restored = BattleSession.restore(JSON.parse(JSON.stringify(battle.snapshot())));
+  restored.choose("p2", "move 1, move 1");
+  const view = restored.view("p1");
+  assert.equal(view.turn, 2);
+  assert.equal(view.ownActive[0].boosts.spa, 1);
+  assert.equal(view.arenaSlots[0][1].hp, initial.arenaSlots[0][1].hp);
+  assert.deepEqual(view.groups[0].options.map(({command, target}) => [command, target]), [["move 1", null]]);
+
+  restored.choose("p1", "move 1, move 1");
+  const next = restored.view("p1");
+  assert.equal(next.turn, 3);
+  assert.equal(next.arenaSlots[0][0].hp, initial.arenaSlots[0][0].hp);
+  assert.ok((next.arenaSlots[0][1]?.hp ?? 0) < initial.arenaSlots[0][1].hp);
+});
+
 test("multi battles give four trainers their own commands and survive save/restore", () => {
   let battle = new BattleSession({
     mode: "multi",
