@@ -68,6 +68,40 @@ test("XP curves advance levels, preserve injury and cap at 100", () => {
   assert.equal(rules.gainXP(max, opponent, 100).xp, 0);
 });
 
+test("XP costs are linear through level 100 for every growth group", () => {
+  const groupRates = [63, 50, 40, 45, 59, 55];
+  for (const [index, rate] of groupRates.entries()) {
+    const species = data.mons.find(mon => mon.isDefault && mon.growth === index + 1 && !mon.parent);
+    const mon = rules.makeMon(species.id, 1);
+    mon.heldItem = "everstone";
+    for (let level = 1; level < 100; level++) {
+      assert.equal(mon.level, level);
+      assert.equal(mon.xpNeeded, level * rate);
+      assert.equal(rules.addXP(mon, mon.xpNeeded).levels, 1);
+      assert.equal(mon.xpIntoLevel, 0);
+    }
+    assert.equal(mon.xpNeeded, 0);
+    assert.equal(rules.addXP(mon, 50).xp, 0);
+  }
+});
+
+test("evolution preserves progress across different growth groups", () => {
+  const mon = rules.makeMon("applin", 50);
+  rules.addXP(mon, mon.xpNeeded * .6);
+  const before = rules.xpInfo(mon).percent;
+  assert.equal(rules.evolve(mon, "use-item", {item:"syrupy-apple"}), "Dipplin");
+  assert.equal(rules.xpInfo(mon).percent, before);
+  assert.equal(mon.level, 50);
+
+  mon.moves = ["dragon-cheer"];
+  const xpToNext = mon.xpNeeded - mon.xpIntoLevel;
+  const result = rules.addXP(mon, xpToNext + 3200);
+  assert.equal(result.xp, xpToNext + 3200);
+  assert.equal(result.evolution, "Hydrapple");
+  assert.equal(mon.level, 52);
+  assert.equal(mon.xpIntoLevel, 3200 - 59 * 51);
+});
+
 test("capture responds to missing HP, status and ball type", () => {
   const mon = rules.makeMon("bulbasaur", 5);
   const base = rules.captureChance(mon);
@@ -87,7 +121,7 @@ test("level-up learns into free slots and queues new moves for a full moveset", 
   const magikarp = rules.makeMon("magikarp", 14);
   const opponent = rules.makeMon("rattata", 2);
   const learnAtNextLevel = (mon) => {
-    mon.xp = data.growth[rules.info(mon).growth][mon.level + 1] - 1;
+    mon.xp = rules.xpInfo(mon).next - 1;
     assert.equal(rules.gainXP(mon, opponent, .1).levels, 1);
   };
   const original = [...pikachu.moves];

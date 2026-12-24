@@ -1004,7 +1004,11 @@ function applyXP(r, p, target, activeUid, fraction = 1) {
   const remainder = total % recipients.length;
 
   return recipients.map((mon, index) => {
-    const amount = share + (index < remainder ? 1 : 0);
+    const baseShare = share + (index < remainder ? 1 : 0);
+    const comparableLevel = Math.abs(mon.level - target.level) <= 3;
+    // At 3×, a win against a comparable foe grants at least one fifth of a level.
+    const minimum = comparableLevel ? Math.ceil(rules.xpInfo(mon).needed * r.mult / 15) : 0;
+    const amount = Math.max(baseShare, Math.floor(minimum * fraction));
     if (!amount) return "";
     const result = rules.addXP(mon, amount, evoContext(p));
     if (!p.dex.includes(mon.speciesId)) p.dex.push(mon.speciesId);

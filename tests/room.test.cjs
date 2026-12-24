@@ -1245,6 +1245,31 @@ test("wild victories award shared XP without money and preserve fainted HP", () 
   assert.equal(fainted.hp, 0);
 });
 
+test("XP floor scales with room settings and captures and checks each Pokémon's level", t => {
+  const r = lobby(2), [p] = r.players;
+  command(r, p, "start", {...options, mult:1.5});
+  readTutorials(r);
+
+  const team = Array.from({length:6}, () => rules.makeMon("pikachu", 5));
+  const overleveled = team[5] = rules.makeMon("pikachu", 10);
+  p.party = team;
+  p.items["poke-ball"] = 1;
+  const wild = rules.makeMon("rattata", 5);
+  const battle = {choose() {}, view: () => ({ended:true, winner:"p1", own:{uid:team[0].uid}})};
+  p.enc = {type:"wild", target:wild, battle};
+  const ordinaryXP = rules.battleXP(team[0], wild, r.mult);
+
+  command(r, p, "fight", {cmd:"move 1"});
+  assert.deepEqual(team.slice(0, 5).map(mon => mon.xpIntoLevel), [25, 25, 25, 25, 25]);
+  assert.equal(overleveled.xpIntoLevel, Math.floor(ordinaryXP / 6));
+
+  t.mock.method(rules, "capture", () => true);
+  p.enc = {type:"wild", wild};
+  command(r, p, "catch", {ball:"poke-ball"});
+  assert.deepEqual(team.slice(0, 5).map(mon => mon.xpIntoLevel), [37, 37, 37, 37, 37]);
+  assert.equal(overleveled.xpIntoLevel, Math.floor(ordinaryXP / 6) + Math.floor(ordinaryXP / 12));
+});
+
 test("last expedition round goes straight to the final even with minigames enabled", () => {
   const r = lobby(2), [a, b] = r.players;
   command(r, a, "start", { ...options, mini: true });

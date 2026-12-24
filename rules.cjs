@@ -87,10 +87,17 @@ function statsFor(mon) {
   }
   return stats;
 }
+const xpCurveVersion = 1;
+const xpRates = {1:63, 2:50, 3:40, 4:45, 5:59, 6:55};
+
+function xpAtLevel(growth, level) {
+  return xpRates[growth] * level * (level - 1) / 2;
+}
+
 function xpInfo(mon) {
-  const table = catalog.growth[record(mon).growth];
-  const base = table[mon.level];
-  const next = table[Math.min(100, mon.level + 1)];
+  const { growth } = record(mon);
+  const base = xpAtLevel(growth, mon.level);
+  const next = xpAtLevel(growth, Math.min(100, mon.level + 1));
   return {
     current: mon.xp - base,
     needed: next - base,
@@ -98,6 +105,27 @@ function xpInfo(mon) {
     percent: next === base ? 100 : (100 * (mon.xp - base)) / (next - base),
   };
 }
+function updateXPInfo(mon) {
+  const { current, needed } = xpInfo(mon);
+  mon.xpIntoLevel = current;
+  mon.xpNeeded = needed;
+}
+
+function setXPProgress(mon, current, previousNeeded) {
+  const { next, needed } = xpInfo(mon);
+  const progress = previousNeeded > 0 ? Math.round(current * needed / previousNeeded) : 0;
+  mon.xp = next - needed + clamp(progress, 0, Math.max(0, needed - 1));
+}
+
+function migrateLegacyXP(mon) {
+  if (!mon || mon.xpCurveVersion === xpCurveVersion) return;
+  const previous = catalog.growth[record(mon).growth];
+  const base = previous[mon.level];
+  setXPProgress(mon, mon.xp - base, previous[Math.min(100, mon.level + 1)] - base);
+  mon.xpCurveVersion = xpCurveVersion;
+  updateXPInfo(mon);
+}
+
 function refresh(mon) {
   const prior = mon.maxhp;
   mon.stats = statsFor(mon);
@@ -108,9 +136,7 @@ function refresh(mon) {
       : mon.hp === 0
         ? 0
         : clamp(mon.hp + mon.maxhp - prior, 1, mon.maxhp);
-  const exp = xpInfo(mon);
-  mon.xpIntoLevel = exp.current;
-  mon.xpNeeded = exp.needed;
+  updateXPInfo(mon);
 }
 function identify(mon, data) {
   mon.pokemonId = data.id;
@@ -169,6 +195,7 @@ function makeMon(input, level = 5) {
     (data.genderRate < 0 ? "N" : randomInt(8) < data.genderRate ? "F" : "M");
   const mon = {
     uid: randomUUID(),
+    xpCurveVersion,
     level: clamp(Math.floor(Number(level) || 1), 1, 100),
     gender,
     happiness: data.happiness ?? 50,
@@ -180,7 +207,7 @@ function makeMon(input, level = 5) {
     heldItem: "",
   };
   identify(mon, data);
-  mon.xp = catalog.growth[data.growth][mon.level];
+  mon.xp = xpAtLevel(data.growth, mon.level);
   learn(
     mon,
     data.moves
@@ -390,7 +417,8 @@ function heal(mon) {
 function copyForBattleAtLevel(mon, level) {
   const copy = structuredClone(mon);
   copy.level = level;
-  copy.xp = catalog.growth[record(copy).growth][level];
+  copy.xpCurveVersion = xpCurveVersion;
+  copy.xp = xpAtLevel(record(copy).growth, level);
   refresh(copy);
   return heal(copy);
 }
@@ -505,7 +533,10 @@ function evolve(mon, context = "level-up", extra = {}) {
       : defaults.get(r.evolved_species_id);
     if (!target || !dexById.has(target.id)) continue;
     const before = ctx.onEvolution && evolutionAppearance(mon);
+    const changesGrowth = record(mon).growth !== target.growth;
+    const progress = changesGrowth ? xpInfo(mon) : null;
     identify(mon, target);
+    if (progress) setXPProgress(mon, progress.current, progress.needed);
     if (r.heldItem) mon.heldItem = "";
     learn(
       mon,
@@ -533,12 +564,16 @@ function battleXP(mon, defeated, multiplier = 1) {
   );
 }
 function addXP(mon, amount, context = {}) {
-  const curve = catalog.growth[record(mon).growth];
   const initial = mon.level;
-  const oldXp = mon.xp;
-  mon.xp = Math.min(curve[100], mon.xp + amount);
+  let remaining = amount;
   let evolution = null;
-  while (mon.level < 100 && mon.xp >= curve[mon.level + 1]) {
+  while (mon.level < 100 && remaining > 0) {
+    const { next } = xpInfo(mon);
+    const applied = Math.min(remaining, next - mon.xp);
+    mon.xp += applied;
+    remaining -= applied;
+    if (mon.xp < next) break;
+
     mon.level++;
     mon.happiness = Math.min(255, mon.happiness + 2);
     learn(
@@ -551,7 +586,7 @@ function addXP(mon, amount, context = {}) {
     evolution = evolve(mon, { ...context, event: "level-up" }) || evolution;
   }
   refresh(mon);
-  return { xp: mon.xp - oldXp, levels: mon.level - initial, evolution };
+  return { xp: amount - remaining, levels: mon.level - initial, evolution };
 }
 function gainXP(mon, defeated, multiplier = 1, context = {}) {
   return addXP(mon, battleXP(mon, defeated, multiplier), context);
@@ -569,6 +604,7 @@ module.exports = {
   gymCandidates,
   evolutionDetails,
   xpInfo,
+  migrateLegacyXP,
   gainXP,
   tutorMoves, resolveMove,
   moveName: (id) => Dex.moves.get(id).name,

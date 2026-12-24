@@ -97,11 +97,17 @@ test("cloud rooms retain concurrent joins, card confirmations and trade decision
   savedHost.items.potion = 2;
   savedHost.items["tm-thunderbolt"] = 1;
   const {makeMon} = require("../rules.cjs");
-  const pending = makeMon("pikachu", 18);
+  const pending = makeMon("pikachu", 50);
+  const previous = require("../data/rules.json").growth[2];
+  delete pending.xpCurveVersion;
+  pending.xp = previous[50] + Math.round((previous[51] - previous[50]) * .6);
+  pending.hp -= 3;
   pending.pendingTM = "tm-thunderbolt";
   pending.pendingMoves = ["thunderbolt"];
   savedHost.party = [pending];
   const trained = makeMon("pikachu", 18);
+  delete trained.xpCurveVersion;
+  trained.xp = previous[18];
   trained.moves = ["thunderbolt"];
   savedHost.box = [trained];
   tradingRoom.offers.push({
@@ -116,6 +122,12 @@ test("cloud rooms retain concurrent joins, card confirmations and trade decision
   assert.equal(migrated.you.moveLesson, null);
   assert.ok(!Object.hasOwn(migrated.you.party[0], "pendingTM"));
   assert.deepEqual(migrated.you.box[0].moves, ["thunderbolt"]);
+  assert.equal(migrated.you.party[0].xpNeeded, 2500);
+  assert.equal(migrated.you.party[0].xpIntoLevel, 1500);
+  assert.equal(migrated.you.party[0].level, 50);
+  assert.equal(migrated.you.party[0].hp, pending.maxhp - 3);
+  assert.equal(migrated.you.box[0].xpNeeded, 900);
+  assert.equal(migrated.you.box[0].xpIntoLevel, 0);
   assert.deepEqual(migrated.offers, []);
   const terms = {give:{kind:"money", qty:150}, want:{kind:"money", qty:10}};
   await inRoom(host, "offer", {to:guest.state.you.id, ...terms});
@@ -128,6 +140,7 @@ test("cloud rooms retain concurrent joins, card confirmations and trade decision
   const result = (await inRoom(host, "state")).state;
   assert.equal(conflicts, 3);
   assert.equal(result.you.money, 60);
+  assert.equal(result.you.party[0].xpIntoLevel, 1500);
   assert.deepEqual(result.offers.map(o => o.status).sort(), ["accepted", "invalid"]);
   for (const kind of ["market", "elements", "claim", "million", "guess", "twentyOne"]) {
     assert.ok(!eligibleMinigames(2).includes(kind));

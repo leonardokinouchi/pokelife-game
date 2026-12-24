@@ -1,4 +1,4 @@
-const { captureChance, captureGuide, encounterGuide } = require("./rules.cjs");
+const { captureChance, captureGuide, encounterGuide, migrateLegacyXP } = require("./rules.cjs");
 const http = require("node:http");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -74,6 +74,7 @@ function unpack(buffer) {
       if (isRemovedTM(id)) delete p.items[id];
     }
     for (const mon of [...p.party, ...p.box]) {
+      migrateLegacyXP(mon);
       if (!mon.pendingTM) continue;
       if (mon.pendingMoves?.[0] === mon.pendingTM.slice(3)) {
         mon.pendingMoves.shift();
@@ -81,11 +82,21 @@ function unpack(buffer) {
       }
       delete mon.pendingTM;
     }
+    migrateLegacyXP(p.enc?.wild);
+    migrateLegacyXP(p.enc?.target);
   }
   room.offers = room.offers.filter(offer =>
     ![offer.give, offer.want].flat().some(asset => asset?.kind === "item" && isRemovedTM(asset.id)));
-  for (const holder of [...room.players.map(p => p.enc), ...room.duels])
-    if (holder?.battle) holder.battle = BattleSession.restore(holder.battle);
+  for (const mon of room.auction?.lots || []) migrateLegacyXP(mon);
+  for (const result of room.auction?.results || []) migrateLegacyXP(result.pokemon);
+  migrateLegacyXP(room.auction?.pokemon);
+  for (const holder of [...room.players.map(p => p.enc), ...room.duels]) {
+    if (!holder?.battle) continue;
+    for (const team of holder.battle.teams) {
+      for (const mon of team) migrateLegacyXP(mon);
+    }
+    holder.battle = BattleSession.restore(holder.battle);
+  }
   return room;
 }
 
