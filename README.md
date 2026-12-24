@@ -43,7 +43,7 @@ Os sprites de Pokémon são carregados do Showdown com alternativa estática da 
 
 ## Laboratórios
 
-Há laboratórios em Vila das Flores, Vila da Geada e Vila das Cinzas. Uma modificação de IVs, EVs, natureza e/ou habilidade custa ₽ 1.500 e uma ação. O Pokémon perde 100 pontos de felicidade, até o mínimo de zero. Os IVs vão de 0 a 31 e os EVs de 0 a 252 por atributo, com limite total de 510. A cientista oferece as habilidades disponíveis para a espécie e forma, incluindo a oculta quando existe.
+Os laboratórios da Vila das Flores, da Vila da Geada e da Vila das Cinzas têm vagas de pesquisa. Assuma a vaga e trabalhe no laboratório onde foi contratado.
 
 ## Rodar localmente
 

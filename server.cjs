@@ -49,6 +49,8 @@ function loadRoom(code) {
   rooms.set(code, room);
   return room;
 }
+const isRemovedTM = id => typeof id === "string" && id.startsWith("tm-");
+
 function unpack(buffer) {
   const room = deserialize(buffer);
   if (room.phase === "lobby") {
@@ -68,7 +70,20 @@ function unpack(buffer) {
   for (const p of room.players) {
     p.loc = retiredIslets.get(p.loc) || p.loc;
     for (const step of p.travel || []) step.loc = retiredIslets.get(step.loc) || step.loc;
+    for (const id of Object.keys(p.items)) {
+      if (isRemovedTM(id)) delete p.items[id];
+    }
+    for (const mon of [...p.party, ...p.box]) {
+      if (!mon.pendingTM) continue;
+      if (mon.pendingMoves?.[0] === mon.pendingTM.slice(3)) {
+        mon.pendingMoves.shift();
+        if (!mon.pendingMoves.length) delete mon.pendingMoves;
+      }
+      delete mon.pendingTM;
+    }
   }
+  room.offers = room.offers.filter(offer =>
+    ![offer.give, offer.want].flat().some(asset => asset?.kind === "item" && isRemovedTM(asset.id)));
   for (const holder of [...room.players.map(p => p.enc), ...room.duels])
     if (holder?.battle) holder.battle = BattleSession.restore(holder.battle);
   return room;

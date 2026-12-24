@@ -652,32 +652,18 @@ function actionsRemaining(p) {
 function actionBalance(p) {
   return '<span class="action-balance">' + actionsRemaining(p) + '</span>';
 }
-function itemTargetOptions(targets, item) {
-  const compatible = state.tmTargets?.[item];
-  const choices = compatible ? targets.filter(m => compatible.includes(m.uid)) : targets;
-  return choices.length ? choices.map(m => opt(m.uid, m.name)).join("") :
-    '<option value="">Nenhum Pokémon compatível</option>';
-}
-document.addEventListener("change", event => {
-  const form = event.target.closest("[data-item-use]");
-  if (!form || event.target.id !== form.id + "Item") return;
-  const target = $(form.id + "Mon");
-  target.innerHTML = itemTargetOptions([...state.you.party, ...state.you.box], event.target.value);
-  form.querySelector("button").disabled = !target.value;
-});
-
 function itemUseForm(p, id) {
   if (state.phase !== "actions" || p.done || p.enc) return "";
   const targets = [...p.party, ...p.box];
   const usable = Object.entries(p.items).filter(([item, qty]) =>
     qty > 0 && state.shop[item] && !item.endsWith("-ball"));
   if (!targets.length || !usable.length) return "";
-  return '<details data-item-use class="task" id="' + id + '"><summary>' +
+  return '<details class="task" id="' + id + '"><summary>' +
     (p.eliteRun == null ? "Usar item" : "Usar item no intervalo") + '</summary>' +
     '<label>Item' + select(id + "Item", usable.map(([item, qty]) =>
       opt(item, state.shop[item].name + " ×" + qty)).join("")) + '</label>' +
-    '<label>Pokémon' + select(id + "Mon", itemTargetOptions(targets, usable[0][0])) +
-    '</label>' + btn("Aplicar", "useItem", { form: id }, "", null, state.tmTargets?.[usable[0][0]]?.length === 0) + '</details>';
+    '<label>Pokémon' + select(id + "Mon", targets.map(m => opt(m.uid, m.name)).join("")) +
+    '</label>' + btn("Aplicar", "useItem", { form: id }) + '</details>';
 }
 
 function teamPanel() {
@@ -1203,7 +1189,6 @@ function render() {
     )
       el.value = value;
   }
-  if ($("labFields")) updateLabTotal();
   opened.forEach((id) => {
     if ($(id)) $(id).open = true;
   });
@@ -1261,15 +1246,6 @@ document.addEventListener("click", (e) => {
       mult: +v("mult"),
       mini: v("mini") === "yes",
     });
-  if (k === "modifyPokemon") {
-    const fields = $("labFields");
-    if (!fields || [...fields.querySelectorAll("input")].some(input => !input.reportValidity())) return;
-    d.uid = v("labPokemon");
-    d.nature = v("labNature");
-    d.abilitySlot = v("labAbility");
-    d.ivs = Object.fromEntries(labStats.map(([stat]) => [stat, Number(v("labIv-" + stat))]));
-    d.evs = Object.fromEntries(labStats.map(([stat]) => [stat, Number(v("labEv-" + stat))]));
-  }
   if (k === "useItem") {
     k = "item";
     d.item = v(d.form + "Item");
@@ -3194,13 +3170,7 @@ function renderWorld() {
   }
   else if (drawer === "facility") {
     const scroll = $("postJobs")?.scrollTop || 0;
-    const selectedPokemon = v("labPokemon");
     $("content").innerHTML = facilityScreen();
-    if ($("labPokemon")) {
-      if ([...$("labPokemon").options].some(option => option.value === selectedPokemon))
-        $("labPokemon").value = selectedPokemon;
-      updateLabEditor();
-    }
     const jobs = $("postJobs");
     if (jobs) jobs.scrollTop = scroll;
   }
@@ -3449,7 +3419,7 @@ function fullFacility(title, body, footer = "", theme = activeFacility, portrait
 const shopFilters = [
   ["all", "Todos", "grid"], ["heal", "Poções", "map-lab"], ["balls", "Bolas", "ball"],
   ["stones", "Pedras", "gem"], ["evolution", "Evolução", "dna"], ["berry", "Bagas", "berry"],
-  ["combat", "Combate", "swords"], ["held", "Equipáveis", "backpack"], ["tm", "TMs", "layers"],
+  ["combat", "Combate", "swords"], ["held", "Equipáveis", "backpack"],
 ];
 const shopSorts = [
   ["default", "Ordem da loja"], ["name", "Nome (A–Z)"],
@@ -3663,83 +3633,15 @@ function elitePanel(p, gym, reason) {
     '</div></section>';
 }
 
-const labStats = [
-  ["hp", "HP"], ["atk", "Ataque"], ["def", "Defesa"],
-  ["spa", "Atq. especial"], ["spd", "Def. especial"], ["spe", "Velocidade"],
-];
-
-function laboratoryFields(mon, lab) {
-  const abilityOptions = lab.abilities[mon.pokemonId] || {};
-  const natureOptions = lab.natures.map(({ name, plus, minus }) => {
-    const label = stat => labStats.find(([id]) => id === stat)?.[1];
-    return opt(name, name + (plus ? " (+" + label(plus) + " / −" + label(minus) + ")" : ""));
-  }).join("");
-  const field = (id, max, value, label) =>
-    '<input type="number" id="' + id + '" min="0" max="' + max + '" step="1" required value="' +
-    value + '" aria-label="' + label + '">';
-  return '<div class="lab-options"><label>Natureza' + select("labNature", natureOptions) +
-    '</label><label>Habilidade' + select("labAbility", Object.entries(abilityOptions)
-      .map(([slot, name]) => opt(slot, name + (slot === "H" ? " · Oculta" : ""))).join("")) +
-    '</label></div><div class="lab-stat-list"><table><thead><tr><th scope="col">Atributo</th>' +
-    '<th scope="col">Atual</th><th scope="col">IV</th><th scope="col">EV</th></tr></thead><tbody>' +
-    labStats.map(([stat, label]) =>
-      '<tr><th scope="row">' + label + '</th><td>' + mon.stats[stat] + '</td><td>' +
-      field("labIv-" + stat, 31, mon.ivs[stat], "IV de " + label) + '</td><td>' +
-      field("labEv-" + stat, 252, mon.evs?.[stat] || 0, "EV de " + label) + '</td></tr>',
-    ).join("") + '</tbody></table></div><p id="labEvTotal"></p><p>Felicidade atual · ' +
-    mon.happiness + ' / 255</p>';
-}
-
-function updateLabEditor() {
-  const lab = state.laboratory;
-  const container = $("labFields");
-  if (!lab || !container) return;
-  const p = state.you;
-  const mon = [...p.party, ...p.box].find(m => m.uid === v("labPokemon"));
-  if (!mon) return;
-  container.innerHTML = laboratoryFields(mon, lab);
-  $("labNature").value = mon.nature || "Serious";
-  $("labAbility").value = String(mon.abilitySlot ?? 0);
-  if (!$("labAbility").value) $("labAbility").selectedIndex = 0;
-  updateLabTotal();
-}
-
-function updateLabTotal() {
-  const output = $("labEvTotal");
-  if (!output) return;
-  const total = labStats.reduce((sum, [stat]) => sum + Number(v("labEv-" + stat) || 0), 0);
-  output.textContent = total + " / 510 EVs";
-  const p = state.you;
-  $("labSubmit").disabled = total > 510 || p.money < state.laboratory.cost ||
-    p.done || !p.actions || p.eliteRun != null;
-}
-$("content").addEventListener("change", e => {
-  if (e.target.id === "labPokemon") updateLabEditor();
-});
-$("content").addEventListener("input", e => {
-  if (e.target.id.startsWith("labEv-")) updateLabTotal();
-});
-
 function laboratoryScreen(p) {
-  const lab = state.laboratory;
-  const pokemon = [...p.party, ...p.box];
-  if (!lab) return "";
-  const notice = p.money < lab.cost ? "Saldo insuficiente para modificar." :
-    !p.actions || p.done ? "Sem ações disponíveis." : "";
+  if (!state.laboratory) return "";
+  const work = workOption(p, "lab");
   return '<section class="lab-screen" aria-labelledby="labTitle"><div class="lab-heading">' +
     '<h2 id="labTitle">Laboratório</h2><span>' + esc(locName(p.loc)) + '</span>' + actionBalance(p) + '</div>' +
-    '<div class="lab-layout"><aside><img src="npc/laboratorio.png" alt="Cientista do laboratório">' +
-    '<p>Cada modificação reduz a felicidade do Pokémon em ' + lab.happinessLoss +
-    ' pontos, até o mínimo de zero.</p></aside><div class="lab-editor">' +
-    (pokemon.length ? '<label>Pokémon' + select("labPokemon",
-      pokemon.map(m => opt(m.uid, m.name + " · Nv. " + m.level + (p.party.includes(m) ? "" : " · Box"))).join("")) +
-      '</label><div id="labFields"></div>' : '<p>Capture um Pokémon para modificar seus atributos.</p>') +
-    '<details id="labJobs" class="lab-jobs"><summary>Vagas do laboratório</summary>' + jobBoard(p, "lab") + '</details>' +
-    '</div></div><footer class="lab-footer"><strong>Saldo · ₽ ' + p.money.toLocaleString("pt-BR") + '</strong>' +
-    (notice ? '<p>' + notice + '</p>' : '') +
-    (pokemon.length ? '<button type="button" id="labSubmit" data-action="modifyPokemon">Modificar · ₽ ' +
-      lab.cost.toLocaleString("pt-BR") + ' · 1 ação</button>' : '') +
-    workOption(p, "lab") + '</footer></section>';
+    '<div class="lab-layout"><img src="npc/laboratorio.png" alt="Cientista do laboratório">' +
+    '<section class="lab-jobs" aria-labelledby="labJobsTitle">' +
+    (work ? '<div class="lab-shift">' + work + '</div>' : '') +
+    '<h3 id="labJobsTitle">Vagas do laboratório</h3>' + jobBoard(p, "lab") + '</section></div></section>';
 }
 
 function tutorScreen(p) {

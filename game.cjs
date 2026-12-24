@@ -89,8 +89,6 @@ function workCount(r, p, id) {
 }
 
 const HEAL_COST = 100;
-const LAB_COST = 1500;
-const LAB_HAPPINESS_LOSS = 100;
 const SHOP = {
   "poke-ball": { name: "Poké Bola", price: 100 },
   "great-ball": { name: "Grande Bola", price: 250 },
@@ -154,10 +152,6 @@ for (const [category, items] of Object.entries(battleItems))
   for (const [id, name, price] of items)
     SHOP[id] = { name, price, category, held: true };
 const tutorVillages = new Set(["village1", "village2", "village5"]);
-for (const move of ["protect", "swift", "thunderbolt", "ice-beam", "flamethrower", "energy-ball",
-  "shadow-ball", "earthquake", "rock-slide", "psychic", "water-pulse", "aerial-ace"]) {
-  SHOP["tm-" + move] = {name: "TM · " + rules.moveName(move), move, price: 600, category: "tm"};
-}
 const itemSprites = require("./data/item-sprites.json");
 const itemSummaries = {
   "poke-ball": "Usada para capturar Pokémon selvagens.",
@@ -172,10 +166,6 @@ for (const [id, item] of Object.entries(SHOP)) {
   item.sprite = Object.hasOwn(itemSprites, id);
   const data = Dex.items.get(id.replaceAll("-", ""));
   const megaForms = Object.values(data.megaStone || {});
-  if (item.category === "tm") {
-    item.summary = "Ensina " + rules.moveName(item.move) + " a um Pokémon compatível. Uso único.";
-    continue;
-  }
   item.summary = itemSummaries[id] || (megaForms.length
     ? "Permite a Mega Evolução para " + megaForms.join(" ou ") + " quando equipada ao Pokémon compatível."
     : item.category === "evolution" ? "Use em um Pokémon compatível para evoluí-lo." : data.shortDesc || data.desc || (item.held ? "Item para equipar em um Pokémon." : "Item da mochila."));
@@ -408,21 +398,10 @@ function view(r, p) {
       requirement: jobRequirement(p, job),
     }])),
     shop: SHOP,
-    tmTargets: expedition ? Object.fromEntries(Object.entries(p.items)
-      .filter(([id, count]) => count > 0 && SHOP[id]?.category === "tm")
-      .map(([id]) => [id, all(p).filter(m => rules.canUseTM(m, SHOP[id].move)).map(m => m.uid)])) : {},
     tutor: expedition && tutorVillages.has(p.loc) ? Object.fromEntries(all(p).map(m =>
       [m.uid, rules.tutorMoves(m).map(moveLessonDetails)])) : null,
     healCost: HEAL_COST,
-    laboratory: hasLaboratory(p.loc) ? {
-      cost: LAB_COST,
-      happinessLoss: LAB_HAPPINESS_LOSS,
-      natures: rules.laboratoryNatures,
-      abilities: Object.fromEntries(
-        [...new Map(all(p).map(mon => [mon.pokemonId, mon]))]
-          .map(([id, mon]) => [id, rules.laboratoryAbilities(mon)]),
-      ),
-    } : null,
+    laboratory: hasLaboratory(p.loc),
     players: r.players.map(other),
     you: {
       ...rest,
@@ -1109,14 +1088,6 @@ function takeAction(r, p, k, d) {
     const m = mon(p, d.uid);
     check(rules.tutorMoves(m).includes(d.move), "Esse golpe não está disponível para este Pokémon.");
     m.pendingMoves = [d.move];
-  } else if (k === "modifyPokemon") {
-    check(hasLaboratory(p.loc), "Visite um laboratório.");
-    check(p.money >= LAB_COST, "Saldo insuficiente para a modificação.");
-    const m = mon(p, d.uid);
-    rules.modifyTraining(m, d);
-    p.money -= LAB_COST;
-    m.happiness = Math.max(0, m.happiness - LAB_HAPPINESS_LOSS);
-    p.notice = m.name + " foi modificado no laboratório.";
   } else if (k === "heal") {
     check(town, "Visite um centro Pokémon.");
     check(p.party.some(needsHealing), "Nenhum Pokémon precisa se recuperar.");
@@ -1222,11 +1193,6 @@ function takeAction(r, p, k, d) {
     if (d.item === "potion") {
       check(m.hp > 0 && m.hp < m.maxhp, "Escolha um Pokémon ferido.");
       m.hp = Math.min(m.maxhp, m.hp + 20);
-    } else if (SHOP[d.item].category === "tm") {
-      const move = SHOP[d.item].move;
-      check(rules.canUseTM(m, move), "Esse Pokémon já conhece o golpe ou é incompatível com a TM.");
-      m.pendingMoves = [move];
-      m.pendingTM = d.item;
     } else if (SHOP[d.item]?.held) {
       if (m.heldItem) p.items[m.heldItem] = (p.items[m.heldItem] || 0) + 1;
       m.heldItem = d.item;
@@ -1412,10 +1378,6 @@ function execute(r, p, k, d = {}) {
     if (k === "resolveMove") {
       check(learning && learning.uid === d.uid &&
         rules.resolveMove(learning, d.move, d.replace), "Escolha de golpe inválida.");
-      if (learning.pendingTM) {
-        if (d.replace === null) p.items[learning.pendingTM] = (p.items[learning.pendingTM] || 0) + 1;
-        delete learning.pendingTM;
-      }
       return;
     }
     check(!learning, "Decida se quer aprender o novo golpe primeiro.");

@@ -125,38 +125,6 @@ function identify(mon, data) {
     Number(mon.abilitySlot || 0) % (data.abilities.length || 1);
   mon.ability = abilities[slot] || abilities[0];
 }
-const laboratoryNatures = Dex.natures.all().map(({ name, plus, minus }) => ({ name, plus, minus }));
-function laboratoryAbilities(mon) {
-  const abilities = dexById.get(record(mon).id).abilities;
-  return Object.fromEntries(["0", "1", "H"].filter(slot => abilities[slot])
-    .map(slot => [slot, abilities[slot]]));
-}
-
-function modifyTraining(mon, { ivs, evs, nature, abilitySlot }) {
-  const validStats = (values, maximum) => values && Object.keys(values).length === statNames.length &&
-    statNames.every(stat => Number.isInteger(values[stat]) && values[stat] >= 0 && values[stat] <= maximum);
-  if (!validStats(ivs, 31)) throw Error("Os IVs devem ser inteiros entre 0 e 31.");
-  if (!validStats(evs, 252) || statNames.reduce((sum, stat) => sum + evs[stat], 0) > 510)
-    throw Error("Os EVs permitem até 252 por atributo e 510 no total.");
-  if (typeof nature !== "string" || !Dex.natures.get(nature).exists)
-    throw Error("Natureza inválida.");
-  const abilities = laboratoryAbilities(mon);
-  if (typeof abilitySlot !== "string" || !Object.hasOwn(abilities, abilitySlot))
-    throw Error("Habilidade indisponível para essa forma.");
-  const newNature = Dex.natures.get(nature).name;
-  const changed = newNature !== (mon.nature || "Serious") ||
-    idOf(abilities[abilitySlot]) !== idOf(mon.ability) ||
-    statNames.some(stat => ivs[stat] !== mon.ivs[stat] || evs[stat] !== (mon.evs?.[stat] || 0));
-  if (!changed) throw Error("Altere pelo menos um atributo, a natureza ou a habilidade.");
-
-  mon.ivs = { ...ivs };
-  mon.evs = { ...evs };
-  mon.nature = newNature;
-  mon.abilitySlot = abilitySlot === "H" ? "H" : Number(abilitySlot);
-  mon.ability = abilities[abilitySlot];
-  refresh(mon);
-}
-
 function learn(mon, names, initial = false) {
   for (const name of names) {
     if (mon.moves.includes(name) || mon.pendingMoves?.includes(name) ||
@@ -174,12 +142,6 @@ function learn(mon, names, initial = false) {
 function tutorMoves(mon) {
   return [...new Set(record(mon).moves.filter(([level]) => level <= mon.level)
     .map(([, move]) => move))].filter(move => !mon.moves.includes(move) && Dex.moves.get(move).exists);
-}
-
-function canUseTM(mon, move) {
-  const species = dexById.get(record(mon).id);
-  return !mon.moves.includes(move) && Dex.species.getFullLearnset(species.id)
-    .some(data => data.learnset?.[idOf(move)]?.includes("9M"));
 }
 
 function resolveMove(mon, newMove, replacedMove) {
@@ -608,10 +570,7 @@ module.exports = {
   evolutionDetails,
   xpInfo,
   gainXP,
-  laboratoryNatures,
-  laboratoryAbilities,
-  modifyTraining,
-  tutorMoves, canUseTM, resolveMove,
+  tutorMoves, resolveMove,
   moveName: (id) => Dex.moves.get(id).name,
   evolve,
   heal,

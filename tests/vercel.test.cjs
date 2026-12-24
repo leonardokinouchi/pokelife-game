@@ -93,7 +93,30 @@ test("cloud rooms retain concurrent joins, card confirmations and trade decision
   const expedition = records.get(prefix + code);
   const tradingRoom = deserialize(Buffer.from(expedition.slice(36), "base64"));
   for (const trainer of tradingRoom.players) trainer.money = 200;
+  const savedHost = tradingRoom.players.find(trainer => trainer.id === host.state.you.id);
+  savedHost.items.potion = 2;
+  savedHost.items["tm-thunderbolt"] = 1;
+  const {makeMon} = require("../rules.cjs");
+  const pending = makeMon("pikachu", 18);
+  pending.pendingTM = "tm-thunderbolt";
+  pending.pendingMoves = ["thunderbolt"];
+  savedHost.party = [pending];
+  const trained = makeMon("pikachu", 18);
+  trained.moves = ["thunderbolt"];
+  savedHost.box = [trained];
+  tradingRoom.offers.push({
+    id:"legacy-tm", round:tradingRoom.round, from:savedHost.id, to:guest.state.you.id, status:"pending",
+    give:[{kind:"item", id:"tm-thunderbolt", qty:1}], want:[{kind:"money", qty:10}],
+  });
   records.set(prefix + code, expedition.slice(0,36) + serialize(tradingRoom).toString("base64"));
+  const migrated = (await inRoom(host, "state")).state;
+  assert.equal(migrated.you.items.potion, 2);
+  assert.ok(!Object.hasOwn(migrated.you.items, "tm-thunderbolt"));
+  assert.ok(!Object.hasOwn(migrated.players.find(trainer => trainer.id === savedHost.id).items, "tm-thunderbolt"));
+  assert.equal(migrated.you.moveLesson, null);
+  assert.ok(!Object.hasOwn(migrated.you.party[0], "pendingTM"));
+  assert.deepEqual(migrated.you.box[0].moves, ["thunderbolt"]);
+  assert.deepEqual(migrated.offers, []);
   const terms = {give:{kind:"money", qty:150}, want:{kind:"money", qty:10}};
   await inRoom(host, "offer", {to:guest.state.you.id, ...terms});
   const offers = (await inRoom(host, "offer", {to:other.state.you.id, ...terms})).state.offers;

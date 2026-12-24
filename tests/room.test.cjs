@@ -1334,54 +1334,36 @@ test("Elite Four costs one action and pays only after four consecutive victories
   assert.equal(p.money, 1400);
 });
 
-test("laboratory charges once and applies IVs, EVs, nature and legal ability to battle stats", () => {
+test("laboratory rejects the retired Pokémon modification action", () => {
   const r = lobby(2), [p] = r.players;
   command(r, p, "start", options);
   readTutorials(r);
-  const { BattleSession } = require("../battle.cjs");
-  const pokemon = rules.makeMon("pikachu", 50);
-  pokemon.happiness = 155;
-  p.party = [pokemon];
-  p.money = 1500;
-  const ivs = Object.fromEntries(Object.keys(pokemon.ivs).map(stat => [stat, 31]));
-  const evs = { hp: 6, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 };
-  const change = { uid: pokemon.uid, nature: "Adamant", abilitySlot: "H", ivs, evs };
-  p.loc = "city2";
-  assert.throws(() => command(r, p, "modifyPokemon", change), /laboratório/);
   p.loc = "village3";
-  assert.throws(() => command(r, p, "modifyPokemon", { ...change, evs: {...evs, def: 1} }), /510/);
-  assert.throws(() => command(r, p, "modifyPokemon", { ...change, abilitySlot: "1" }), /Habilidade/);
+  p.money = 1500;
+  const pokemon = rules.makeMon("pikachu", 50);
+  p.party = [pokemon];
+  const before = structuredClone(pokemon);
+  const actions = p.actions;
+  const ivs = Object.fromEntries(Object.keys(pokemon.ivs).map(stat => [stat, 31]));
+  const evs = {hp:6, atk:252, def:0, spa:0, spd:0, spe:252};
+
+  assert.throws(() => command(r, p, "modifyPokemon", {
+    uid: pokemon.uid, nature: "Adamant", abilitySlot: "H", ivs, evs,
+  }), /Ação desconhecida/);
+  assert.deepEqual(p.party, [before]);
   assert.equal(p.money, 1500);
-  assert.equal(p.actions, 10);
-  assert.equal(pokemon.happiness, 155);
-
-  command(r, p, "modifyPokemon", change);
-  assert.equal(p.money, 0);
-  assert.equal(p.actions, 9);
-  assert.equal(pokemon.happiness, 55);
-  assert.deepEqual(pokemon.ivs, ivs);
-  assert.deepEqual(pokemon.evs, evs);
-  assert.equal(pokemon.nature, "Adamant");
-  assert.equal(pokemon.ability, "Lightning Rod");
-
-  const battle = new BattleSession({p1: [pokemon], p2: [rules.makeMon("caterpie", 50)]});
-  const fighter = battle.engine.p1.pokemon[0];
-  const { hp, ...otherStats } = pokemon.stats;
-  assert.deepEqual(fighter.storedStats, otherStats);
-  assert.equal(fighter.maxhp, hp);
-  assert.equal(fighter.ability, "lightningrod");
+  assert.equal(p.actions, actions);
 });
 
 test("only the three selected villages offer laboratories", () => {
   const r = lobby(2), [p] = r.players;
   for (const id of ["village3", "village4", "village6"]) {
     p.loc = id;
-    assert.equal(view(r, p).laboratory.cost, 1500);
-    assert.equal(view(r, p).laboratory.happinessLoss, 100);
+    assert.equal(view(r, p).laboratory, true);
   }
   for (const id of ["city1", "city5", "city7", "biome4", "league1", "village1", "village2", "village5"]) {
     p.loc = id;
-    assert.equal(view(r, p).laboratory, null);
+    assert.equal(view(r, p).laboratory, false);
   }
 });
 
@@ -1537,28 +1519,35 @@ test("research jobs are hired and worked at the same laboratory", () => {
   p.loc = "village4";
   assert.throws(() => command(r, p, "work"));
 });
-test("shop TMs and village tutor use the saved move lesson flow", () => {
-  const r = lobby(2), p = r.players[0];
+test("retired TMs cannot be bought, sold, used or offered", () => {
+  const r = lobby(2), [p, other] = r.players;
   command(r, p, "start", options);
   readTutorials(r);
   const m = rules.makeMon("pikachu", 18);
   p.party = [m];
   p.money = 2000;
+  const item = "tm-thunderbolt";
+  p.items[item] = 1;
   command(r, p, "enterShop");
-  command(r, p, "shop", {item:"tm-thunderbolt", qty:1});
-  const tm = {uid:m.uid, item:"tm-thunderbolt"};
-  p.items["tm-flamethrower"] = 1;
-  assert.throws(() => command(r, p, "item", {...tm, item:"tm-flamethrower"}), /incompatível/);
-  assert.equal(p.items["tm-flamethrower"], 1);
-  command(r, p, "item", tm);
-  assert.equal(view(r, p).you.moveLesson.move, "thunderbolt");
-  command(r, p, "resolveMove", {uid:m.uid, move:"thunderbolt", replace:null});
-  assert.equal(p.items[tm.item], 1);
-  m.moves.pop();
-  command(r, p, "item", tm);
-  command(r, p, "resolveMove", {uid:m.uid, move:"thunderbolt", replace:""});
-  assert.ok(m.moves.includes("thunderbolt"));
-  assert.equal(p.items[tm.item], 0);
+  const actions = p.actions;
+  assert.ok(!Object.values(view(r, p).shop).some(item => item.category === "tm"));
+  assert.throws(() => command(r, p, "shop", {item, qty:1}), /Item inválido/);
+  assert.throws(() => command(r, p, "shop", {item, qty:1, sell:true}), /Item inválido/);
+  assert.throws(() => command(r, p, "item", {uid:m.uid, item}), /Item indisponível/);
+  assert.throws(() => command(r, p, "offer", {
+    to:other.id, give:{kind:"item", id:item, qty:1}, want:{kind:"money", qty:1},
+  }), /estoque insuficiente/);
+  assert.equal(p.money, 2000);
+  assert.equal(p.actions, actions);
+  assert.equal(view(r, p).you.moveLesson, null);
+});
+
+test("village tutor uses the saved move lesson flow", () => {
+  const r = lobby(2), [p] = r.players;
+  command(r, p, "start", options);
+  readTutorials(r);
+  const m = rules.makeMon("pikachu", 18);
+  p.party = [m];
   const lesson = {uid:m.uid, move:"growl"};
   assert.throws(() => command(r, p, "tutor", lesson), /Visite/);
   p.loc = "village1";
