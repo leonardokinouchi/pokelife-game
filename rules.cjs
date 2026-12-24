@@ -3,6 +3,14 @@
 const { randomUUID, randomInt } = require("node:crypto");
 const { Dex } = require("@pkmn/sim");
 const catalog = require("./data/rules.json");
+// The expedition has a day/night cycle without lunar phases.
+const evolutionRules = catalog.evolution.map(rule =>
+  rule.parent === 217 && rule.evolved_species_id === 901 &&
+  rule.trigger === "use-item" && rule.item === "peat-block" &&
+  rule.time_of_day === "full-moon"
+    ? { ...rule, time_of_day: "night" }
+    : rule,
+);
 
 const statNames = ["hp", "atk", "def", "spa", "spd", "spe"];
 const byId = new Map(catalog.mons.map((m) => [m.id, m]));
@@ -273,7 +281,7 @@ function minimumEncounterLevel(mon, visiting = new Set(), gym = false) {
   const cache = gym ? gymLevels : encounterLevels;
   if (cache.has(mon.id)) return cache.get(mon.id);
   const path = new Set(visiting).add(mon.id);
-  const routes = catalog.evolution.filter(rule => rule.evolved_species_id === mon.speciesId &&
+  const routes = evolutionRules.filter(rule => rule.evolved_species_id === mon.speciesId &&
     (rule.targetPokemon ? rule.targetPokemon === mon.id : mon.isDefault));
   const level = routes.length ? Math.min(...routes.map(rule => Math.max(gym ? 1 : 18,
     rule.minimum_level || 18, minimumEncounterLevel(byId.get(rule.requiredPokemon) || defaults.get(rule.parent), path, gym)))) :
@@ -307,7 +315,7 @@ function gymCandidates(type, level) {
 }
 
 function evolutionDetails(mon) {
-  return catalog.evolution.filter(rule => rule.parent === mon.speciesId &&
+  return evolutionRules.filter(rule => rule.parent === mon.speciesId &&
     (rule.requiredPokemon ? rule.requiredPokemon === mon.pokemonId : record(mon).isDefault))
     .map(rule => ({
       ...rule,
@@ -520,7 +528,7 @@ function evolve(mon, context = "level-up", extra = {}) {
   if (ctx.event === "item") ctx.event = "use-item";
   ctx.timeOfDay ??= "day";
   if (mon.heldItem === "everstone") return null;
-  const eligible = catalog.evolution.filter((r) => canEvolve(r, mon, ctx));
+  const eligible = evolutionRules.filter((r) => canEvolve(r, mon, ctx));
   // Specific branches, such as a regional evolution or Sylveon, beat a generic match.
   eligible.sort(
     (a, b) =>

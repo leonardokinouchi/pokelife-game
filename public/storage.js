@@ -1,5 +1,9 @@
 let boxPage = 0;
 
+function pokemonSex(mon) {
+  return { F: "Fêmea", M: "Macho", N: "Sem sexo" }[mon.gender] || "Não registrado";
+}
+
 function openPokemonDetails(uid) {
   const mon = [...state.you.party, ...state.you.box].find(pokemon => pokemon.uid === uid);
   if (!mon) return;
@@ -8,7 +12,7 @@ function openPokemonDetails(uid) {
   const duel = selection?.summaries?.[uid];
   const stats = {hp:"PV", atk:"Ataque", def:"Defesa", spa:"Ataque Esp.", spd:"Defesa Esp.", spe:"Velocidade"};
   const itemName = id => state.shop[id]?.name || id.replaceAll("-", " ");
-  const canChangeItem = state.phase === "actions" && !state.you.done && !state.you.enc;
+  const canChangeItem = state.phase === "actions" && !state.you.enc;
   const heldChoices = Object.entries(state.you.items).filter(([id, count]) =>
     count > 0 && state.shop[id]?.held && id !== mon.heldItem);
   const heldControls = canChangeItem ? '<section class="pokemon-held-controls" aria-label="Equipamento">' +
@@ -65,6 +69,7 @@ function openPokemonDetails(uid) {
     }).join("") + '</dl><dl class="pokemon-detail-stats pokemon-summary-traits">' +
     '<div><dt>Natureza</dt><dd>' + esc(mon.nature || "Neutra") +
     '</dd></div><div><dt>Habilidade</dt><dd>' + esc(mon.ability || "—") +
+    '</dd></div><div><dt>Sexo</dt><dd>' + pokemonSex(mon) +
     '</dd></div><div><dt>Felicidade</dt><dd>' + mon.happiness + '/255</dd></div></dl>' +
     '<section class="pokemon-summary-equipment"><h3>Item equipado</h3><div>' +
     (mon.heldItem ? itemArt(mon.heldItem) : "") +
@@ -173,7 +178,7 @@ function trainerCard(q) {
   const mons = (list) =>
     '<ul class="summary-mons">' + list.map((m) =>
       '<li class="cardMon">' + tokenMon(m) + '<div><strong>' + esc(m.name) +
-      '</strong><small>Nv. ' + m.level + ' · HP ' + m.hp + '/' + m.maxhp +
+      '</strong><small>Nv. ' + m.level + ' · ' + pokemonSex(m) + ' · HP ' + m.hp + '/' + m.maxhp +
       '</small></div></li>',
     ).join("") + '</ul>';
   const items = Object.entries(q.items).filter(([, amount]) => amount > 0);

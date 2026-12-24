@@ -139,7 +139,7 @@ function battleLog(line, viewer) {
     case "-sidestart":
     case "-sideend":
       return effectName(second) + (event === "-sidestart" ? " entrou em efeito " : " terminou ") +
-        (Number(first[1]) % 2 === Number(viewer[1]) % 2 ? "no seu lado." : "no lado adversário.");
+        (viewer ? (Number(first[1]) % 2 === Number(viewer[1]) % 2 ? "no seu lado." : "no lado adversário.") : "em campo.");
     case "-ability":
       return who + " ativou " + effectName(second) + ".";
     case "-item":
@@ -459,7 +459,7 @@ class BattleSession {
     }
   }
 
-  view(id) {
+  view(id, spectator = false) {
     const describe = (pm) => {
       if (!pm) return null;
       const mon = this.roster.get(pm);
@@ -473,9 +473,9 @@ class BattleSession {
         pokemonId: mon.pokemonId,
         shiny: Boolean(mon.shiny),
         level: pm.level,
-        hp: pm.hp,
-        maxHp: pm.maxhp,
-        maxhp: pm.maxhp,
+        hp: spectator ? Math.ceil(pm.hp / pm.maxhp * 100) : pm.hp,
+        maxHp: spectator ? 100 : pm.maxhp,
+        maxhp: spectator ? 100 : pm.maxhp,
         status: pm.status,
         boosts: Object.fromEntries(Object.entries(pm.boosts).filter(([, stage]) => stage)),
         effects: listEffects(Object.fromEntries(Object.entries(pm.volatiles)
@@ -487,8 +487,8 @@ class BattleSession {
     const foeSide = ownSide.foe;
     const activePokemon = side => [side, side.allySide].filter(Boolean)
       .flatMap(s => s.active.map(describe)).filter(Boolean);
-    const choices = this.engine.gameType === "singles" ? this.choices(id) : [];
-    const groups = this.engine.gameType === "singles" ? [] : this.groupChoices(id);
+    const choices = !spectator && this.engine.gameType === "singles" ? this.choices(id) : [];
+    const groups = !spectator && this.engine.gameType !== "singles" ? this.groupChoices(id) : [];
     const log = [];
     const timeline = [];
     for (let i = 0; i < this.engine.log.length; i++) {
@@ -496,8 +496,9 @@ class BattleSession {
         i++; // Skip the private variant. Process the public line on the next iteration.
         continue;
       }
-      const text = battleLog(this.engine.log[i], id);
+      const text = battleLog(this.engine.log[i], spectator ? null : id);
       if (text) log.push(text);
+      if (spectator) continue;
       const [, kind, actor, value] = this.engine.log[i].split("|");
       if (["move", "-damage", "-heal", "faint", "switch", "drag"].includes(kind) &&
           /^p[1-4][a-z]: /.test(actor || "")) {
@@ -539,7 +540,7 @@ class BattleSession {
       arenaSlots: this.engine.gameType === "singles" ? null : [foeSide, ownSide].map(side =>
         [side, side.allySide].filter(Boolean).flatMap(member => member.active.map(describe))),
       groups,
-      readySides: this.engine.sides.filter(side => !side.activeRequest || side.activeRequest.wait || side.isChoiceDone())
+      readySides: (spectator ? [] : this.engine.sides.filter(side => !side.activeRequest || side.activeRequest.wait || side.isChoiceDone()))
         .map(side => side.id),
       choices,
       log,

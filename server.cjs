@@ -230,7 +230,7 @@ function handleAction(d, roomCode, r, save, realtimeSession) {
     const changed = advancePractice(r);
     if (changed || d.action !== "state") save(r);
   }
-  return answer(200, { state: view(r, p), clock: Date.now(), ...result });
+  return answer(200, { state: view(r, p, d.spectate), clock: Date.now(), ...result });
 }
 
 function newCode(action) {

@@ -3,6 +3,7 @@ const test = require("node:test");
 const { beginRound, newRoom, player, command, view, resumeLegacyTrades } = require("../game.cjs");
 const { avatars, maxPlayers } = require("../public/world.js");
 const rules = require("../rules.cjs");
+const { BattleSession } = require("../battle.cjs");
 function lobby(size) {
   const players = Array.from({ length: size }, (_, i) =>
     player("Treinador " + i, Object.keys(avatars)[i]),
@@ -20,6 +21,33 @@ function readTutorials(r) {
   }
 }
 const options = { rounds: 1, mult: 3, mini: false };
+test("finished trainers can watch another battle without receiving battle commands", () => {
+  const room = lobby(2);
+  const [viewer, trainer] = room.players;
+  command(room, viewer, "start", options);
+  readTutorials(room);
+  const wild = rules.makeMon("rattata", 5);
+  trainer.party = [rules.makeMon("pikachu", 5)];
+  trainer.enc = {
+    type: "wild",
+    wild,
+    battle: new BattleSession({ p1: trainer.party, p2: [wild], cpu: true }),
+  };
+  assert.equal(view(room, viewer, trainer.id).spectating, null);
+  command(room, viewer, "finish");
+  assert.deepEqual(view(room, viewer).watchable.map(entry => entry.id), [trainer.id]);
+  assert.equal(view(room, viewer).spectating, null);
+  const { battle } = view(room, viewer, trainer.id).spectating;
+  assert.equal(battle.own.name, trainer.party[0].name);
+  assert.equal(battle.foe.maxhp, 100);
+  assert.deepEqual(battle.choices, []);
+  assert.deepEqual(battle.groups, []);
+  assert.deepEqual(battle.readySides, []);
+  assert.ok(trainer.enc.battle.view("p1").choices.length);
+  trainer.enc = null;
+  assert.equal(view(room, viewer, trainer.id).spectating, null);
+});
+
 test("even lobbies start together, while odd or unready lobbies cannot start", () => {
   for (let n = 1; n <= maxPlayers + 2; n++) {
     const r = lobby(n);
@@ -64,6 +92,16 @@ test("economy respects action budgets, place, ownership and failed purchases", (
   command(r, p, "move", { loc: "city1" });
   while (p.actions) command(r, p, "work", { job: "vendedor" });
   assert.throws(() => command(r, p, "work", { job: "vendedor" }));
+  assert.equal(p.done, true);
+  command(r, p, "enterShop");
+  assert.equal(p.shopVisit, "city1");
+  assert.throws(() => command(r, p, "shop", { item: "poke-ball", qty: 1 }));
+  command(r, p, "move", { loc: "biome1" });
+  assert.equal(p.loc, "biome1");
+  assert.equal(p.shopVisit, null);
+  assert.equal(p.actions, 0);
+  assert.equal(p.done, true);
+  assert.throws(() => command(r, p, "explore"));
 });
 
 test("distant travel follows connected edges and is visible to the other player", () => {

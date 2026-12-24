@@ -340,7 +340,7 @@ function moveLessonDetails(id) {
   return { id, name, type, category, basePower, accuracy, pp, shortDesc };
 }
 
-function view(r, p) {
+function view(r, p, spectate) {
   const expedition = r.phase === "actions" || r.phase === "cards";
   const roundCards = expedition ? roundCardView(r, p) : null;
   const other = (q) => ({
@@ -373,8 +373,32 @@ function view(r, p) {
   const duel = duelFor(r, p);
   const members = duel ? duelMembers(duel) : [];
   const position = members.indexOf(p.id);
+  const watchable = [];
+  if (!roundCards && r.phase === "actions" && p.done && !enc) {
+    for (const trainer of r.players) {
+      if (trainer !== p && trainer.enc?.battle && !trainer.enc.battle.engine.ended) {
+        const label = { wild: "Encontro selvagem", gym: "Ginásio", elite: "Elite Four" };
+        watchable.push({ id: trainer.id, name: trainer.name, label: label[trainer.enc.type], battle: trainer.enc.battle });
+      }
+    }
+  }
+  if (r.phase === "duelos" && duel?.result) {
+    for (const match of r.duels) {
+      if (!match.battle || match.result || match.battle.engine.ended) continue;
+      const ids = duelMembers(match);
+      const name = ids.map(id => r.players.find(trainer => trainer.id === id).name).join(" · ");
+      watchable.push({ id: ids[0], name, label: "Duelo", battle: match.battle });
+    }
+  }
+  const selectedBattle = watchable.find(entry => entry.id === spectate);
   return {
     code: r.code,
+    watchable: watchable.map(({ id, name, label }) => ({ id, name, label })),
+    spectating: selectedBattle ? {
+      id: selectedBattle.id,
+      title: selectedBattle.label + " · " + selectedBattle.name,
+      battle: selectedBattle.battle.view("p1", true),
+    } : null,
     testLobby: !!r.testLobby,
     testOptions: r.testLobby && r.phase === "lobby" ? roomMinigames(r) : null,
     roundCards,
@@ -1071,7 +1095,7 @@ function takeAction(r, p, k, d) {
   const eliteInterval = p.eliteRun != null;
   const freeItemAction = k === "item" || k === "unequip";
   check(
-    !p.done && !p.enc && (p.actions > 0 || eliteInterval || freeItemAction),
+    !p.enc && (freeItemAction || (!p.done && (p.actions > 0 || eliteInterval))),
     "Conclua o encontro ou avance o turno.",
   );
   const town = /^(city|village)/.test(p.loc);
@@ -1460,7 +1484,6 @@ function execute(r, p, k, d = {}) {
     }
     return;
   }
-  check(!p.done, "Aguardando os outros jogadores.");
   if (phase === "actions") {
     if (k === "leaveShop") {
       p.shopVisit = null;
@@ -1472,7 +1495,6 @@ function execute(r, p, k, d = {}) {
         "Não há loja neste local.",
       );
       if (p.shopVisit === p.loc) return;
-      check(p.actions > 0, "Sem ações disponíveis.");
       p.shopVisit = p.loc;
       return;
     }
@@ -1502,7 +1524,7 @@ function execute(r, p, k, d = {}) {
       check(requirement.met, requirement.text);
       const place = job.place || p.loc;
       check(p.job !== d.job || p.jobLocation !== place, "Você já ocupa esta vaga.");
-      check(p.actions > 0, "Sem ações para assumir a vaga.");
+      check(!p.done && p.actions > 0, "Sem ações para assumir a vaga.");
       p.actions--;
       p.job = d.job;
       p.jobLocation = place;
@@ -1517,6 +1539,7 @@ function execute(r, p, k, d = {}) {
       return;
     }
     if (["fight", "catch", "flee", "battlePotion"].includes(k)) {
+      check(!p.done, "Aguardando os outros jogadores.");
       const e = p.enc;
       check(e, "Encontro encerrado.");
       if (k === "fight") {
@@ -1575,6 +1598,7 @@ function execute(r, p, k, d = {}) {
     takeAction(r, p, k, d);
     return;
   }
+  check(!p.done, "Aguardando os outros jogadores.");
   if (phase === "minigame") {
     if (r.miniReady && r.miniReady.length < r.players.length) {
       check(k === "miniReady", "Todos precisam confirmar o tutorial.");

@@ -481,13 +481,22 @@ async function act(action, data = {}) {
     busy = false;
   }
 }
+let watchedTrainer = "";
 async function poll() {
   if (!session || busy || polling) return;
   polling = true;
   const issued = sequence;
+  const target = watchedTrainer;
   try {
-    const out = await request({action:"state"});
-    if (sequence === issued && !busy && out?.state) setState(out.state);
+    const out = await request({action:"state", spectate:target});
+    if (sequence === issued && !busy && out?.state) {
+      if (target && watchedTrainer === target && !out.state.spectating) {
+        watchedTrainer = "";
+        drawer = "";
+        toast("A transmissão da batalha terminou.");
+      }
+      setState(out.state);
+    }
   } catch (e) {
     toast(e.message);
   } finally {
@@ -653,7 +662,7 @@ function actionBalance(p) {
   return '<span class="action-balance">' + actionsRemaining(p) + '</span>';
 }
 function itemUseForm(p, id) {
-  if (state.phase !== "actions" || p.done || p.enc) return "";
+  if (state.phase !== "actions" || p.enc) return "";
   const targets = [...p.party, ...p.box];
   const usable = Object.entries(p.items).filter(([item, qty]) =>
     qty > 0 && state.shop[item] && !item.endsWith("-ball"));
@@ -668,12 +677,12 @@ function itemUseForm(p, id) {
 
 function teamPanel() {
   const p = state.you;
-  const canManage = state.phase === "actions" && !p.done && !p.enc;
+  const canManage = state.phase === "actions" && !p.enc;
   return panel("Equipe · " + p.party.length + "/6", p.party.map(m =>
     showMon(m, true) + (canManage ? '<div class="buttons">' +
       btn("Mover à box", "box", {uid:m.uid}) +
       (p.party[0] !== m ? btn("Liderar equipe", "lead", {uid:m.uid}) : "") +
-      (p.actions ? btn("Acariciar · 1 ação · " + actionsRemaining(p), "pet", {uid:m.uid}) : "") +
+      (!p.done && p.actions ? btn("Acariciar · 1 ação · " + actionsRemaining(p), "pet", {uid:m.uid}) : "") +
       "</div>" : "")).join("") ||
     "<p>Você começa sem Pokémon. Trabalhe, compre uma Poké Bola e explore um bioma.</p>");
 }
@@ -1326,7 +1335,6 @@ let drawer = "",
   combatMenu = "move",
   oldBattle = null,
   previousPhase = "",
-  previouslyDone = false,
   lastNotice = "";
 const gameAudio = window.AuroraAudio;
 
@@ -1469,6 +1477,13 @@ function initializeScreen() {
       updateCatalog();
       $("shopCatalog").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     }
+    if (b.dataset.watchTrainer) {
+      watchedTrainer = b.dataset.watchTrainer;
+      poll();
+    }
+    if (b.id === "leaveSpectator") {
+      closeSpectator();
+    }
     if (b.dataset.enterLeague && !leagueEntryReason()) {
       if (state.you.loc === leagueIsland) {
         drawer = "facility";
@@ -1544,6 +1559,10 @@ function initializeScreen() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || $("pokemonDetails").open || $("soundSettings").open || $("tradeDialog").open) return;
+    if (watchedTrainer) {
+      closeSpectator();
+      return;
+    }
     if (personalDrawer) {
       const target = personalDrawer;
       personalDrawer = "";
@@ -1786,7 +1805,14 @@ function renderTargetGrid(battle, slot, options) {
     '</footer></div>';
 }
 
-function arenaView(b, e) {
+function closeSpectator() {
+  watchedTrainer = "";
+  drawer = "";
+  render();
+  $("dock").querySelector('[data-drawer="watch"]')?.focus();
+}
+
+function arenaView(b, e, spectatorTitle = "") {
   const foe = b?.foe || e.wild,
     own = b?.own,
     p = state.you;
@@ -1794,18 +1820,20 @@ function arenaView(b, e) {
   const ownActive = teamBattle ? b.arenaSlots[1] : [own];
   const foeActive = teamBattle ? b.arenaSlots[0] : [foe];
   const active = [...ownActive, ...foeActive].filter(Boolean);
-  const changed = (m) => oldBattle?.[m.uid] > m.hp;
+  const changed = (m) => !spectatorTitle && oldBattle?.[m.uid] > m.hp;
   const hit = active
     .filter(Boolean)
     .filter(changed)
     .map((m) => m.uid);
   if (hit.length && !b?.timeline) tone(true);
   const lineup = (b?.ownActive || [own]).map(mon => mon?.uid || "").join(":");
-  if (!oldBattle || lineup !== activeLineup) combatMenu = b ? "move" : "items";
-  activeLineup = lineup;
-  const glitter = new Set(active.filter(m => m?.shiny && !Object.hasOwn(oldBattle || {}, m.uid))
+  if (!spectatorTitle) {
+    if (!oldBattle || lineup !== activeLineup) combatMenu = b ? "move" : "items";
+    activeLineup = lineup;
+  }
+  const glitter = new Set(active.filter(m => !spectatorTitle && m?.shiny && !Object.hasOwn(oldBattle || {}, m.uid))
     .map(m => m.uid));
-  oldBattle = Object.fromEntries(
+  if (!spectatorTitle) oldBattle = Object.fromEntries(
     active.map((m) => [m.uid, m.hp]),
   );
   const unit = (m, side, index) =>
@@ -1881,25 +1909,27 @@ function arenaView(b, e) {
   return (
     '<div class="arenaTitle">' +
     esc(
-      e?.type === "wild"
+      spectatorTitle || (e?.type === "wild"
         ? "Encontro selvagem"
         : e?.type === "gym"
           ? "Ginásio"
           : e
             ? "Elite Four"
-            : "Duelo · " + state.duel.opponent,
+            : "Duelo · " + state.duel.opponent),
     ) +
     '</div><div class="field' + (teamBattle ? " group-field" : "") + '">' +
     (fieldChips.length ? '<div class="battle-field-effects" aria-label="Efeitos de campo">' +
       battleEffectChips(fieldChips) + '</div>' : '') +
     foeActive.map((m,i) => unit(m,"foe",i) + vitals(m,"foe",i)).join("") +
     ownActive.map((m,i) => unit(m,"own",i) + vitals(m,"own",i)).join("") +
-    '</div><div class="console"><div class="battle-report"><h3>Histórico da batalha</h3><p class="message" role="status">' +
+    '</div><div class="console' + (spectatorTitle ? ' spectator-console' : '') + '"><div class="battle-report"><h3>Histórico da batalha</h3><p class="message" role="status">' +
     esc(history.at(-1) || (foe ? "Um " + foe.name + " apareceu!" : "Duelo")) +
     '</p><ol id="battleLog" tabindex="0" aria-label="Eventos da batalha">' +
     (history.length ? history : [foe ? "Um " + foe.name + " apareceu!" : "A batalha começou."])
       .map(line => '<li>' + esc(line) + '</li>').join("") +
-    '</ol></div><div class="battle-controls"><div class="battleTabs">' +
+    '</ol></div>' + (spectatorTitle
+      ? '<button type="button" id="leaveSpectator">Voltar ao mapa</button></div>'
+      : '<div class="battle-controls"><div class="battleTabs">' +
     tab("move", "Battle", !!b && !forcedSwitch) + tab("switch", "Switch", !!b) +
     tab("items", "Bag", !!e && !forcedSwitch) +
     (e?.type === "wild" ? btn("Run", "flee") : !e ? btn("Run", "duelForfeit") :
@@ -1907,7 +1937,7 @@ function arenaView(b, e) {
     (teamBattle ? '</div><div class="moves" id="groupControls">' + renderGroupControls(b) :
       '</div><div class="moves">' +
       (b?.waiting ? '<p>Aguardando o adversário…</p>' : list || '<p>Nenhuma opção disponível.</p>')) +
-    '</div></div></div><div id="battleMoveTooltip" class="battle-move-tooltip" role="tooltip" hidden></div>'
+    '</div></div></div><div id="battleMoveTooltip" class="battle-move-tooltip" role="tooltip" hidden></div>')
   );
 }
 const minigameNames = {
@@ -3000,13 +3030,7 @@ function renderWorld() {
     personalDrawer = "";
     shopCart.clear();
   }
-  if (s.phase === "actions" && p.done && (phaseChanged || !previouslyDone)) {
-    drawer = "phase";
-    personalDrawer = "";
-    activeFacility = "";
-  }
   previousPhase = s.phase;
-  previouslyDone = p.done;
   if (p.notice !== lastNotice) {
     lastNotice = p.notice;
     if (p.notice && !p.notice.startsWith("Trabalho concluído.")) toast(p.notice);
@@ -3035,12 +3059,12 @@ function renderWorld() {
       if (id === leagueIsland) {
         const { phase, you } = state;
         if (you.loc !== leagueIsland &&
-            (!leaguePorts.includes(you.loc) || phase !== "actions" || you.done || you.enc)) return;
+            (!leaguePorts.includes(you.loc) || phase !== "actions" || you.enc || you.eliteRun != null)) return;
         drawer = "league";
         activeFacility = "";
         render();
         $("dismiss").focus();
-      } else if (state.phase === "actions" && !state.you.done && !state.you.enc) {
+      } else if (state.phase === "actions" && !state.you.enc && state.you.eliteRun == null) {
         activeFacility = "";
         if (id === state.you.loc) {
           drawer = "local";
@@ -3055,7 +3079,7 @@ function renderWorld() {
     mapMounted = true;
   }
   WorldMap.update(p.loc, s.players,
-    s.phase === "actions" && !p.done && !p.enc && p.eliteRun == null && p.actions > 0, s.gyms);
+    s.phase === "actions" && !p.enc && p.eliteRun == null, s.gyms);
   const canReorder = s.phase === "actions" && !p.enc && !p.moveLesson;
   updateRegion($("partyRail"),
     '<div class="party-heading"><span>' + uiIcon("ball") + '</span><small>Equipe</small></div>' +
@@ -3073,11 +3097,12 @@ function renderWorld() {
   $("dock").innerHTML =
     '<span class="dock-crest" aria-hidden="true">' + uiIcon("ball") + '</span>' +
     menuBtn(
-      s.phase === "actions" && !p.done ? "local" : "phase",
-      s.phase === "actions" && !p.done ? locName(p.loc) : phases[s.phase],
+      s.phase === "actions" ? "local" : "phase",
+      s.phase === "actions" ? locName(p.loc) : phases[s.phase],
       s.phase === "actions" ? "map-pin" : "flag",
     ) +
     menuBtn("box", "Box", "archive") +
+    (s.watchable?.length ? menuBtn("watch", "Assistir batalha", "swords") : "") +
     menuBtn("bag", "Mochila", "backpack") +
     menuBtn("profile", "Perfil", "contact-round");
   renderMinigame(s);
@@ -3121,6 +3146,23 @@ function renderWorld() {
   }
   const e = p.enc,
     b = e?.battle || (!s.duel?.result ? s.duel?.battle : null);
+  const spectator = watchedTrainer && s.spectating?.id === watchedTrainer ? s.spectating : null;
+  if (spectator) {
+    const opening = !$("leaveSpectator");
+    const returnFocused = document.activeElement === $("leaveSpectator");
+    const spectatorArena = $("arena");
+    spectatorArena.hidden = false;
+    setWorldLight(spectatorArena, p.actions);
+    document.body.classList.add("fighting");
+    $("overlay").hidden = true;
+    $("personalOverlay").hidden = true;
+    if (opening) delete spectatorArena.dataset.markup;
+    updateRegion(spectatorArena, arenaView(spectator.battle, null, spectator.title));
+    const log = $("battleLog");
+    log.scrollTop = log.scrollHeight;
+    if (opening || returnFocused) $("leaveSpectator").focus({ preventScroll:true });
+    return;
+  }
   $("arena").hidden = !(e || b);
   document.body.classList.toggle("fighting", !!(e || b));
   if (e || b) {
@@ -3155,6 +3197,10 @@ function renderWorld() {
   if (!drawer) return;
   if (drawer === "phase" || drawer === "local")
     $("content").innerHTML = drawer === "local" ? locationScene() : controls();
+  else if (drawer === "watch")
+    $("content").innerHTML = panel("Batalhas em andamento", s.watchable?.map(({ id, name, label }) =>
+      '<button type="button" data-watch-trainer="' + esc(id) + '">' +
+      esc(name + " · " + label) + '</button>').join("") || "<p>Nenhuma batalha em andamento.</p>");
   else if (drawer === "league") $("content").innerHTML = leagueScene();
   else if (drawer === "shop") {
     const pos = $("shopCatalog")?.scrollTop || 0;
@@ -3532,7 +3578,7 @@ function renderShopCart() {
   const net = purchases - sales;
   const message = !stockOk ? "Estoque insuficiente para a venda." :
     net > state.you.money ? "Saldo insuficiente." :
-    !state.you.actions ? "Sem ações disponíveis." : "";
+    state.you.done || !state.you.actions ? "Sem ações disponíveis." : "";
   cart.innerHTML = '<h3>' + uiIcon("cart") + 'Carrinho</h3><ul class="shop-cart-lines">' + rows + '</ul>' +
     (!rows ? '<div class="shop-empty-cart">' + uiIcon("backpack") +
       '<p>Seu carrinho está vazio.</p></div>' : '') +
@@ -3750,7 +3796,7 @@ function jobBoard(p, facility) {
       : "";
     const label = p.job ? "Trocar · 1 ação" : "Assumir · 1 ação";
     const action = active ? '<small class="post-current">Emprego atual</small>' :
-      requirement.met && (job.facility !== "lab" || state.laboratory) ? btn(label, "hire", { job: id }) :
+      !p.done && p.actions > 0 && requirement.met && (job.facility !== "lab" || state.laboratory) ? btn(label, "hire", { job: id }) :
       '<button type="button" disabled>' + label + '</button>';
     const icons = { store:"map-post", center:"map-center", wild:"footprints", lab:"map-lab" };
     const heading = '<div class="post-job-title">' + uiIcon(icons[job.facility]) +
@@ -3766,17 +3812,18 @@ function workOption(p, facility, showIcons = false) {
   const job = state.jobs[p.job];
   return job && p.jobLocation === p.loc && job.facility === facility
     ? '<p>' + (showIcons ? uiIcon("person") : '') + esc(job.name) + ' · ₽ ' + job.pay + ' por ação</p>' +
-      (job.requirement.met ? (showIcons
+      (!p.done && p.actions > 0 && job.requirement.met ? (showIcons
           ? '<button type="button" data-action="work" data-args="{}">' + uiIcon("map-post") + 'Trabalhar · 1 ação</button>'
           : btn("Trabalhar · 1 ação", "work")) :
-        '<button type="button" disabled>Trabalhar</button><small>' + esc(job.requirement.text) + '</small>')
+        '<button type="button" disabled>Trabalhar</button><small>' +
+          esc(p.done || !p.actions ? "Sem ações disponíveis." : job.requirement.text) + '</small>')
     : "";
 }
 
 function leagueEntryReason() {
   const p = state.you;
   if (!hasLeagueAccess(p)) return "São necessárias 8 insígnias · " + p.badges.length + "/8";
-  if (state.phase !== "actions" || p.done || p.enc) return "Aguarde a próxima fase de ações.";
+  if (state.phase !== "actions" || p.enc) return "Aguarde a próxima fase de ações.";
   if (p.loc === leagueIsland) return "";
   if (!leaguePorts.includes(p.loc)) return "O barco para a Ilha da Liga sai de " + leaguePorts.map(locName).join(" ou ") + ".";
   return "";
@@ -3789,7 +3836,7 @@ function leagueScene() {
     actionsRemaining(state.you) + '</small>' +
     '<button type="button" class="building league-entrance" data-enter-league="true"' +
     (reason ? ' disabled aria-describedby="league-entry-reason"' : '') + '><b>' +
-    (onIsland ? 'Entrar na Elite Four' : 'Confirmar entrada · 1 ação') + '</b></button>' +
+    (onIsland ? 'Entrar na Elite Four' : 'Confirmar entrada') + '</b></button>' +
     (reason ? '<p id="league-entry-reason">' + esc(reason) + '</p>' : '') +
     '</section>';
 }
@@ -3804,7 +3851,7 @@ function biomeActions(p) {
   const vacancy = state.jobs[p.job];
   let work = "";
   if (Object.values(state.jobs).some(job => job.place === p.loc)) {
-    const reason = vacancy?.place !== p.loc || p.jobLocation !== p.loc
+    const reason = p.done || !p.actions ? "Sem ações disponíveis." : vacancy?.place !== p.loc || p.jobLocation !== p.loc
       ? "Assuma uma vaga deste bioma no Posto de trabalho."
       : vacancy.requirement.met ? "" : vacancy.requirement.text;
     const button = '<button type="button" class="biome-action biome-work" data-action="work"' +
@@ -3814,7 +3861,8 @@ function biomeActions(p) {
       '<span id="biomeWorkHint" class="biome-work-hint" role="tooltip">' + esc(reason) + '</span></span>' : button;
   }
   return '<div class="biome-actions" aria-label="Ações do local">' +
-    '<button type="button" class="biome-action biome-explore" data-action="explore">' +
+    '<button type="button" class="biome-action biome-explore" data-action="explore"' +
+    (p.done || !p.actions ? ' disabled' : '') + '>' +
     uiIcon("compass") + 'Explorar</button>' + work + '</div>';
 }
 

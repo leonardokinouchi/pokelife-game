@@ -3304,6 +3304,11 @@ body:has(#finalScoreboard:not([hidden])) .system { z-index: 36; }
   gap: 5px; padding: 8px; border: 1px solid #547c79; border-radius: 10px; background: #0e242b;
 }
 .battle-report h3 { margin: 0; color: #ffe0a2; font: 700 .82rem system-ui; }
+#arena .spectator-console {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+#leaveSpectator { align-self: start; }
 .battle-report .message { padding: 4px 0; border: 0; font-size: .85rem; }
 #battleLog {
   min-height: 0; overflow-y: auto; margin: 0; padding: 5px 8px 5px 25px;
